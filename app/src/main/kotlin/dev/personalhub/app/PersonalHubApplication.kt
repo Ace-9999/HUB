@@ -48,7 +48,10 @@ class PersonalHubApplication : Application(), dev.personalhub.monitoring.UsageHo
     val scope = CoroutineScope(SupervisorJob())
     override fun onCreate() {
         super.onCreate()
-        SessionHooks.clear = { VtopSyncView.clearSession() }
+        SessionHooks.clear = {
+            VtopSyncView.clearSession()
+            dev.personalhub.vtop.RememberedLogin(this).clear()
+        }
         // Debug builds record layout id names (no text) for on-device classifier calibration.
         if (BuildConfig.DEBUG) dev.personalhub.monitoring.Calibration.enabled = true
         // Local task edits schedule a debounced Google Tasks sync when connected.

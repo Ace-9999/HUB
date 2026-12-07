@@ -597,3 +597,16 @@ scrolling today, workouts 7d, day streak), habits chips and screen-time widget; 
 (shared surface now fills its given width - fixes short "full-width" buttons app-wide), "Stats" ->
 "Statistics", stat tiles share one height; Focus "Reels & video" -> "Reels".
 PASS: full test, R8 build, lint, Compose 3/3, Room focus 5/5, training 1/1, usage 2/2, college 4/4.
+
+### VTOP sign-in on repeat sync (COL-01, COL-02, COL-06) — 7 December 2026
+
+College refresh checks the portal's authenticated content page before showing sign-in.
+The connected debug build also offers **Remember VTOP login** for the owner's expiry
+check. This saves credentials under a device Keystore key and can sign in again after
+the session ends. A challenge opens the official form. An interrupted or rejected
+saved login pauses automatic credential submission. The owner can update or forget
+the saved login. Disconnect clears it. Backups exclude it.
+
+Code and verification are indexed in `docs/code_inventory.md` and `docs/evidence/I02/checks.md`.
+Pending on the owner's phone: save once, wait for actual expiry, refresh, and confirm
+the newly fetched data. Promote remembered login to the fast build after that check.

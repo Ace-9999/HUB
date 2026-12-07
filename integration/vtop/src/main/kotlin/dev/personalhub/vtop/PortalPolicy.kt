@@ -5,6 +5,13 @@ import java.net.URI
 // Debug feasibility policy: only the verified Chennai origin, no external bridge.
 object PortalPolicy {
     const val landing = "https://vtopcc.vit.ac.in/vtop/"
+    const val content = "${landing}content"
+
+    fun hasSessionCookie(header: String?): Boolean = header.orEmpty().split(';').any {
+        val cookie = it.trim()
+        cookie.startsWith("JSESSIONID=") && cookie.substringAfter('=').isNotBlank()
+    }
+
     fun permits(url: String): Boolean = runCatching {
         val uri = URI(url)
         uri.scheme == "https" && uri.host == "vtopcc.vit.ac.in" &&

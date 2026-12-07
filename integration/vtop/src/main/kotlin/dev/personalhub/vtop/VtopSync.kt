@@ -141,6 +141,25 @@ object VtopImport {
 class VtopSyncView(context: Context, private val status: (String) -> Unit) : WebView(context) {
     private val main = Handler(Looper.getMainLooper())
     private var mainFailure: String? = null
+    private var resuming = false
+    var rememberedLogin: RememberedLogin? = null
+    private var openingLogin = false
+    private var triedStudentEntry = false
+    private var attemptedLogin = false
+    private val revealLogin = Runnable {
+        if (!released && !signedInReported && mainFailure == null) {
+            visibility = VISIBLE
+            onNeedsSignIn?.invoke()
+            status("Complete sign-in on VTOP to continue.")
+        }
+    }
+    private var released = false
+    private var navigation = 0
+    var onNeedsSignIn: (() -> Unit)? = null
+    var onConnectionError: ((String) -> Unit)? = null
+    private val resumeTimeout = Runnable {
+        if (resuming) connectionError("VTOP took too long to check your session. Try again.")
+    }
     private var syncing = false
     var onSignedIn: (() -> Unit)? = null
     private var signedInReported = false
@@ -158,10 +177,10 @@ class VtopSyncView(context: Context, private val status: (String) -> Unit) : Web
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
         webChromeClient = object : WebChromeClient() {
-            override fun onProgressChanged(view: WebView, progress: Int) { if (progress < 100 && !syncing) status("Loading official portal… $progress%") }
+            override fun onProgressChanged(view: WebView, progress: Int) { if (progress < 100 && !syncing && !resuming && mainFailure == null && !signedInReported) status("Loading official portal… $progress%") }
         }
         webViewClient = object : WebViewClient() {
-            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) { mainFailure = null }
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) { navigation++ }
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val reject = !PortalPolicy.permits(request.url.toString())
                 if (reject) status("Navigation outside the official portal was blocked.")
@@ -171,32 +190,122 @@ class VtopSyncView(context: Context, private val status: (String) -> Unit) : Web
                 if (PortalPolicy.permits(request.url.toString())) null
                 else WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", emptyMap(), "".byteInputStream())
             override fun onPageFinished(view: WebView, url: String) {
-                if (syncing) return
-                status(mainFailure ?: "Sign in and complete any captcha. Sync starts automatically once you're in.")
-                checkSignedIn()
+                if (released || syncing || mainFailure != null || url != view.url) return
+                checkSignedIn(finished = true)
             }
             override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: android.net.http.SslError) {
-                mainFailure = "Secure connection failed (TLS code ${error.primaryError}). Nothing was sent."; handler.cancel(); status(mainFailure!!)
+                handler.cancel()
+                connectionError("Secure connection failed (TLS code ${error.primaryError}).")
             }
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
-                if (request.isForMainFrame) { mainFailure = "Portal HTTP error ${response.statusCode}. Saved data unchanged."; status(mainFailure!!) }
+                if (!request.isForMainFrame) return
+                if (openingLogin && response.statusCode in setOf(401, 403, 404, 405)) showLanding()
+                else if (resuming && response.statusCode in setOf(401, 403)) openSignIn()
+                else connectionError("Portal HTTP error ${response.statusCode}. Saved data unchanged.")
             }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                if (request.isForMainFrame) { mainFailure = "Portal unavailable (code ${error.errorCode}). Saved data unchanged."; status(mainFailure!!) }
+                if (request.isForMainFrame) connectionError("Portal unavailable (code ${error.errorCode}). Saved data unchanged.")
             }
         }
     }
 
-    fun openPortal() { signedInReported = false; loadUrl(PortalPolicy.landing) }
+    fun openPortal() {
+        navigation++
+        signedInReported = false
+        attemptedLogin = false
+        triedStudentEntry = false
+        openingLogin = false
+        main.removeCallbacks(revealLogin)
+        mainFailure = null
+        visibility = INVISIBLE
+        resuming = PortalPolicy.hasSessionCookie(CookieManager.getInstance().getCookie(PortalPolicy.content))
+        if (resuming) {
+            status("Checking your VTOP session...")
+            main.postDelayed(resumeTimeout, 30_000)
+            loadUrl(PortalPolicy.content)
+        } else openSignIn()
+    }
+
+    private fun openSignIn() {
+        navigation++
+        resuming = false
+        main.removeCallbacks(resumeTimeout)
+        if (rememberedLogin?.enabled == true && !attemptedLogin) {
+            openingLogin = true
+            visibility = INVISIBLE
+            status("Signing in to VTOP on this device...")
+            main.postDelayed(revealLogin, 12_000)
+            loadUrl(PortalPolicy.landing + "login")
+        } else showLanding()
+    }
+
+    private fun showLanding() {
+        openingLogin = false
+        main.removeCallbacks(revealLogin)
+        visibility = VISIBLE
+        onNeedsSignIn?.invoke()
+        status("Sign in on VTOP. Sync starts automatically once you're in.")
+        loadUrl(PortalPolicy.landing)
+    }
+
+    private fun connectionError(message: String) {
+        mainFailure = message
+        resuming = false
+        main.removeCallbacks(resumeTimeout)
+        onConnectionError?.invoke(message)
+    }
 
     private val stateCheck = object : Runnable {
-        override fun run() { checkSignedIn(); if (!signedInReported && isAttachedToWindow) main.postDelayed(this, 2_000) }
+        override fun run() { checkSignedIn(); if (mainFailure == null && !signedInReported && isAttachedToWindow) main.postDelayed(this, 2_000) }
     }
     fun watchSignIn() { main.removeCallbacks(stateCheck); main.postDelayed(stateCheck, 1_500) }
 
-    private fun checkSignedIn() {
-        if (!PortalPolicy.permits(url.orEmpty()) || signedInReported) return
-        evaluateJavascript(VtopScripts.STATE) { if (VtopScripts.unquote(it) == "signed_in" && !signedInReported) { signedInReported = true; onSignedIn?.invoke() } }
+    private fun checkSignedIn(finished: Boolean = false) {
+        if (released || mainFailure != null || signedInReported || !PortalPolicy.permits(url.orEmpty())) return
+        val generation = navigation
+        evaluateJavascript(VtopScripts.STATE) { encoded ->
+            if (released || generation != navigation || signedInReported || mainFailure != null) return@evaluateJavascript
+            val state = VtopScripts.unquote(encoded)
+            if (state == "signed_in") {
+                signedInReported = true
+                main.removeCallbacks(revealLogin)
+                if (attemptedLogin) rememberedLogin?.succeeded()
+                resuming = false
+                main.removeCallbacks(resumeTimeout)
+                visibility = INVISIBLE
+                onSignedIn?.invoke()
+            } else if (state == "login" && !attemptedLogin && rememberedLogin?.enabled == true) {
+                attemptedLogin = true
+                resuming = false
+                openingLogin = false
+                main.removeCallbacks(resumeTimeout)
+                val credentials = rememberedLogin?.begin()
+                if (credentials == null) revealLogin.run()
+                else {
+                    main.removeCallbacks(revealLogin)
+                    main.postDelayed(revealLogin, 8_000)
+                    evaluateJavascript(PortalSignIn.fill(credentials.first, credentials.second)) { result ->
+                        if (generation == navigation && VtopScripts.unquote(result) != "submitted") revealLogin.run()
+                    }
+                }
+            } else if (openingLogin && finished && state == "other") {
+                if (triedStudentEntry) showLanding()
+                else {
+                    triedStudentEntry = true
+                    evaluateJavascript(PortalSignIn.OPEN_STUDENT_LOGIN) { started ->
+                        if (!released && generation == navigation && started != "true") showLanding()
+                    }
+                }
+            } else if (resuming && finished) {
+                if (state == "login") {
+                    resuming = false
+                    main.removeCallbacks(resumeTimeout)
+                    visibility = VISIBLE
+                    onNeedsSignIn?.invoke()
+                    status("Your VTOP session expired. Sign in to continue.")
+                } else openSignIn()
+            }
+        }
     }
 
     fun sync(semesterId: String?, full: Boolean = true, mode: SyncMode = SyncMode.ALL, names: List<Semester> = emptyList(), done: (SyncOutcome) -> Unit) {
@@ -210,6 +319,7 @@ class VtopSyncView(context: Context, private val status: (String) -> Unit) : Web
         val poll = object : Runnable {
             override fun run() {
                 evaluateJavascript(VtopScripts.POLL) { encoded ->
+                    if (released) return@evaluateJavascript
                     val payload = VtopScripts.unquote(encoded).orEmpty()
                     val phase = runCatching { JSONObject(payload).optString("phase") }.getOrDefault("")
                     when {
@@ -232,6 +342,7 @@ class VtopSyncView(context: Context, private val status: (String) -> Unit) : Web
     }
 
     fun release() {
+        released = true
         main.removeCallbacksAndMessages(null)
         stopLoading(); loadUrl("about:blank"); clearHistory()
         removeAllViews(); destroy()

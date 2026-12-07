@@ -1,6 +1,9 @@
 package dev.personalhub.app
 
 import android.os.Bundle
+import android.app.AlertDialog
+import android.text.InputType
+import android.widget.EditText
 import android.util.Log
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -18,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import dev.personalhub.college.api.ImportState
 import dev.personalhub.design.*
 import dev.personalhub.vtop.SyncMode
+import dev.personalhub.vtop.RememberedLogin
 import dev.personalhub.vtop.SyncOutcome
 import dev.personalhub.vtop.VtopDiagnostics
 import dev.personalhub.vtop.VtopSyncView
@@ -31,11 +35,13 @@ import kotlinx.coroutines.flow.first
  */
 class CollegeConnectActivity : ComponentActivity() {
     private lateinit var portal: VtopSyncView
+    private val login by lazy { RememberedLogin(this) }
+    private var hasSavedLogin by mutableStateOf(false)
     private val status = mutableStateOf("Opening the official portal…")
-    private val phase = mutableStateOf(Phase.SIGN_IN)
+    private val phase = mutableStateOf(Phase.CHECKING)
     private val result = mutableStateOf<List<String>>(emptyList())
     @Volatile private var semesterNames: List<dev.personalhub.college.api.Semester> = emptyList()
-    private enum class Phase { SIGN_IN, SYNCING, DONE, FAILED }
+    private enum class Phase { CHECKING, SIGN_IN, SYNCING, DONE, FAILED }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -47,6 +53,14 @@ class CollegeConnectActivity : ComponentActivity() {
         val header = ComposeView(this).apply { setContent { PersonalHubTheme("light") { Header(::finish, ::retry) } } }
         root.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         portal = VtopSyncView(this) { status.value = it }
+        // Enable the new authentication path for owner verification on a connected debug build.
+        if (BuildConfig.DEBUG && !BuildConfig.DEMO) {
+            portal.rememberedLogin = login
+            hasSavedLogin = login.stored
+        }
+        portal.visibility = android.view.View.INVISIBLE
+        portal.onNeedsSignIn = { phase.value = Phase.SIGN_IN }
+        portal.onConnectionError = { message -> status.value = message; phase.value = Phase.FAILED }
         portal.onSignedIn = { startSync(app, semester) }
         root.addView(portal, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
@@ -96,8 +110,40 @@ class CollegeConnectActivity : ComponentActivity() {
 
     private fun retry() {
         result.value = emptyList()
-        phase.value = Phase.SIGN_IN
+        phase.value = Phase.CHECKING
         portal.openPortal(); portal.watchSignIn()
+    }
+
+    private fun rememberLogin() {
+        val username = EditText(this).apply {
+            hint = "VTOP username"
+            setSingleLine()
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        }
+        val password = EditText(this).apply {
+            hint = "VTOP password"
+            setSingleLine()
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val fields = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+            addView(username)
+            addView(password)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Remember VTOP login on this device?")
+            .setMessage("Use these credentials when VTOP expires your session. Disconnecting removes them.")
+            .setView(fields).setNegativeButton("Cancel", null).setPositiveButton("Save and sign in", null).create()
+        dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        dialog.setOnDismissListener { username.text.clear(); password.text.clear() }
+        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            if (username.text.isBlank() || password.text.isEmpty()) return@setOnClickListener
+            runCatching { login.save(username.text.toString().trim(), password.text.toString()) }
+                .onSuccess { hasSavedLogin = true; dialog.dismiss(); retry() }
+                .onFailure { password.error = "Could not save securely. You can still use the portal." }
+        }
     }
 
     @Composable private fun Header(close: () -> Unit, retry: () -> Unit) {
@@ -110,6 +156,7 @@ class CollegeConnectActivity : ComponentActivity() {
                     Text("Official portal · vtopcc.vit.ac.in", style = MaterialTheme.typography.bodySmall, color = c.inkSoft)
                 }
                 when (phase.value) {
+                    Phase.CHECKING -> Pill("Connecting", c.cyan)
                     Phase.SYNCING -> Pill("Syncing", c.cyan)
                     Phase.DONE -> Pill("Saved", c.mint)
                     Phase.FAILED -> Pill("Stopped", c.peach)
@@ -117,6 +164,13 @@ class CollegeConnectActivity : ComponentActivity() {
                 }
             }
             Text(status.value, style = MaterialTheme.typography.bodyMedium, color = c.ink)
+            if (BuildConfig.DEBUG && !BuildConfig.DEMO && phase.value in setOf(Phase.SIGN_IN, Phase.DONE, Phase.FAILED)) {
+                HubButton(if (hasSavedLogin) "Update saved login" else "Remember VTOP login", ::rememberLogin, tone = ButtonTone.Plain)
+                if (hasSavedLogin) HubButton("Forget saved login", {
+                    login.clear()
+                    hasSavedLogin = false
+                }, tone = ButtonTone.Plain)
+            }
             if (phase.value == Phase.DONE || phase.value == Phase.FAILED) {
                 result.value.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, color = c.ink) }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

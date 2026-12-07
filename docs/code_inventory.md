@@ -8,6 +8,7 @@ Purpose comments in source and the progress log describe responsibilities.
 |---|---|
 | `app/build.gradle.kts` | Source/config/schema |
 | `app/src/androidTest/kotlin/dev/personalhub/app/ShellTest.kt` | Test |
+| `app/src/androidTest/kotlin/dev/personalhub/app/VtopResumeTest.kt` | Test |
 | `app/src/debug/AndroidManifest.xml` | Source/config/schema |
 | `app/src/debug/kotlin/dev/personalhub/app/PortalProbeActivity.kt` | Source/config/schema |
 | `app/src/debug/kotlin/dev/personalhub/app/ProbeActivity.kt` | Source/config/schema |
@@ -203,6 +204,8 @@ Purpose comments in source and the progress log describe responsibilities.
 | `integration/vtop/build.gradle.kts` | Source/config/schema |
 | `integration/vtop/src/main/AndroidManifest.xml` | Source/config/schema |
 | `integration/vtop/src/main/kotlin/dev/personalhub/vtop/PortalPolicy.kt` | Source/config/schema |
+| `integration/vtop/src/main/kotlin/dev/personalhub/vtop/PortalSignIn.kt` | Source/config/schema |
+| `integration/vtop/src/main/kotlin/dev/personalhub/vtop/RememberedLogin.kt` | Source/config/schema |
 | `integration/vtop/src/main/kotlin/dev/personalhub/vtop/VtopParser.kt` | Source/config/schema |
 | `integration/vtop/src/main/kotlin/dev/personalhub/vtop/VtopProbeView.kt` | Source/config/schema |
 | `integration/vtop/src/main/kotlin/dev/personalhub/vtop/VtopScripts.kt` | Source/config/schema |
