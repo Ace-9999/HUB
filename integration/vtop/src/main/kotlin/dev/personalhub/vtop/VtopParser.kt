@@ -179,11 +179,15 @@ object VtopParser {
             val ctx = t.context.joinToString(" ")
             val code = CODE.find(ctx)?.value ?: continue
             val type = t.context.firstOrNull { componentOf(it) in setOf("THEORY", "LAB", "PROJECT") && it.length < 30 }
+            // Course title: "CODE - Title" in one cell, else the cell after the code.
+            val codeAt = t.context.indexOfFirst { it.contains(code) }
+            val courseTitle = t.context.getOrNull(codeAt)?.substringAfter(code, "")?.trim()?.removePrefix("-")?.trim()?.takeIf { it.length > 2 }
+                ?: t.context.getOrNull(codeAt + 1)?.trim()?.takeIf { it.length > 2 && CODE.find(it) == null && it != type && !Regex("""^[\d.]+$""").matches(it) }
             t.rows.drop(h.row + 1).forEach { r ->
                 val c = Header.expand(r)
                 val title = blank(c.getOrNull(titleCol)) ?: return@forEach
                 out += MarkComponent(code, type, title, num(maxCol?.let { c.getOrNull(it) }), num(weightCol?.let { c.getOrNull(it) }),
-                    num(scoredCol?.let { c.getOrNull(it) }), num(weightedCol?.let { c.getOrNull(it) }), statusCol?.let { blank(c.getOrNull(it)) })
+                    num(scoredCol?.let { c.getOrNull(it) }), num(weightedCol?.let { c.getOrNull(it) }), statusCol?.let { blank(c.getOrNull(it)) }, courseTitle)
             }
         }
         return Parsed(out, DatasetStatus(Dataset.MARKS, if (out.isEmpty()) ImportState.EMPTY else ImportState.OK, out.size, "${out.size} assessment rows"))
@@ -335,18 +339,30 @@ object VtopParser {
 object BiometricParser {
     private val SERIAL = Regex("""^(s\.?\s?no\.?|sl\.?\s?no\.?|sno|#|serial.*)$""")
     private val KEYS = listOf("date", "time", "in", "out", "location", "device", "punch", "entry", "exit", "status")
-    /** Picks the table whose header mentions date/time (most rows wins); drops serial-number columns and blank rows. */
+    private fun headerRow(t: PortalTable): Int? = (0 until minOf(4, t.rows.size)).firstOrNull { r ->
+        val cells = Header.expand(t.rows[r]).map(::norm)
+        cells.any { c -> KEYS.any { k -> c == k || c.startsWith("$k ") || c.endsWith(" $k") || c.contains(" $k ") } } && cells.none { CODE.containsMatchIn(it.uppercase()) }
+    }
+    /**
+     * Merges the punch tables of each fetched day (table context = that day's date) into one log, newest day first as fetched.
+     * When the portal's table has no date column, the day's date is added as the first column. Serial-number columns and
+     * blank rows are dropped; exact duplicate rows are kept once. Null when no table looks like a punch log.
+     */
     fun parse(tables: List<PortalTable>, at: java.time.Instant, maxRows: Int = 400): BiometricLog? {
-        val scored = tables.mapNotNull { t ->
-            val hr = (0 until minOf(4, t.rows.size)).firstOrNull { r -> Header.expand(t.rows[r]).map(::norm).count { c -> KEYS.any { k -> c == k || c.startsWith("$k ") || c.endsWith(" $k") || c.contains(" $k ") } } >= 1 &&
-                Header.expand(t.rows[r]).map(::norm).any { it.contains("date") || it.contains("time") } } ?: return@mapNotNull null
-            val body = t.rows.drop(hr + 1).map { Header.expand(it) }.filter { row -> row.any { it.isNotBlank() } }
-            if (body.isEmpty()) null else Triple(Header.expand(t.rows[hr]), body, hr)
-        }
-        val (head, body, _) = scored.maxByOrNull { it.second.size } ?: return null
-        val keep = head.indices.filter { i -> !SERIAL.matches(norm(head[i])) && (head[i].isNotBlank() || body.any { it.getOrNull(i).orEmpty().isNotBlank() }) }
-            .distinctBy { i -> head[i] to body.map { it.getOrNull(i) } }
-        return BiometricLog(keep.map { head[it].trim() }, body.take(maxRows).map { row -> keep.map { row.getOrNull(it).orEmpty().trim() } }, at)
+        val logs = tables.mapNotNull { t -> headerRow(t)?.let { hr -> t to hr } }
+        if (logs.isEmpty()) return null
+        val head0 = Header.expand(logs.first().first.rows[logs.first().second]).map { it.trim() }
+        val hasDate = head0.any { norm(it).contains("date") }
+        val keep = head0.indices.filter { i -> !SERIAL.matches(norm(head0[i])) && head0[i].isNotBlank() }.distinctBy { head0[it] }
+        val headers = (if (hasDate) emptyList() else listOf("Date")) + keep.map { head0[it] }
+        val rows = logs.flatMap { (t, hr) ->
+            val head = Header.expand(t.rows[hr]).map { it.trim() }
+            val idx = keep.map { k -> head.indexOf(head0[k]).takeIf { it >= 0 } ?: k }
+            t.rows.drop(hr + 1).map { Header.expand(it) }
+                .filter { row -> idx.any { row.getOrNull(it).orEmpty().isNotBlank() } && row.none { c -> norm(c).let { it.startsWith("no record") || it.startsWith("no data") } } }
+                .map { row -> (if (hasDate) emptyList() else listOf(t.context.firstOrNull().orEmpty())) + idx.map { row.getOrNull(it).orEmpty().trim() } }
+        }.distinct()
+        return BiometricLog(headers, rows.take(maxRows), at)
     }
 }
 

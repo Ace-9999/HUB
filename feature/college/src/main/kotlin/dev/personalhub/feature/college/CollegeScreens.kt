@@ -243,7 +243,8 @@ private val weekDays = listOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WED
 @Composable private fun MeetingRow(s: CollegeSnapshot, m: ClassMeeting) {
     val course = s.course(m.courseCode, m.component)
     HubSurface(Modifier.fillMaxWidth(), shadow = 3.dp) {
-        Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+      Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.width(66.dp)) {
                 Text(m.start.format(timeFmt), style = MaterialTheme.typography.titleSmall, color = Hub.colors.ink)
                 Text(m.end.format(timeFmt), style = MaterialTheme.typography.bodySmall, color = Hub.colors.inkSoft)
@@ -260,12 +261,15 @@ private val weekDays = listOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WED
                     Pill(m.courseCode, courseColor(s, m.courseCode), small = true)
                     m.venue?.let { Pill(it, Hub.colors.surface, small = true) }
                 }
-                listOfNotNull((course?.slot ?: m.slot).takeIf { it.isNotBlank() }?.let { "Slot $it" }, course?.faculty?.takeIf { it.isNotBlank() },
-                    course?.credits?.let { "${trim(it)} ${if (it == 1.0) "credit" else "credits"}" }).takeIf { it.isNotEmpty() }?.let {
-                    Text(it.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Hub.colors.inkSoft)
-                }
             }
         }
+        // Slot · faculty · credits across the full width of the card (under the time too).
+        listOfNotNull((course?.slot ?: m.slot).takeIf { it.isNotBlank() }?.let { "Slot $it" }, course?.faculty?.takeIf { it.isNotBlank() },
+            course?.credits?.let { "${trim(it)} ${if (it == 1.0) "credit" else "credits"}" }).takeIf { it.isNotEmpty() }?.let {
+            HubDivider()
+            Text(it.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Hub.colors.inkSoft)
+        }
+      }
     }
 }
 
@@ -509,12 +513,13 @@ private val examDateFmt = DateTimeFormatter.ofPattern("EEE d MMM")
     if (current) staleNote(s, Dataset.MARKS)
     val marks = s.marksFor(chosen?.id)
     if (marks.isEmpty()) { EmptyState("No marks yet", if (current) "No assessment rows were found for this semester." else "Tap Sync marks to download this semester's marks — it only opens the Marks page."); return }
-    val titles = s.results.firstOrNull { it.semester.id == chosen?.id }?.courses?.associate { it.code to it.title }.orEmpty()
+    // Subject names: from the marks page itself, else this semester's results, grade history or timetable.
+    val titles = s.grades.associate { it.courseCode to it.title } + s.results.flatMap { r -> r.courses.map { it.code to it.title } } + s.courses.associate { it.code to it.title }
     marks.groupBy { it.courseCode to it.courseType }.forEach { (key, rows) ->
         val course = if (current) s.course(key.first, key.second) else null
         val known = rows.filter { it.weighted != null }
         HubPanel {
-            Text(course?.title ?: titles[key.first] ?: key.first, style = MaterialTheme.typography.titleLarge, color = Hub.colors.ink)
+            Text(course?.title ?: rows.firstNotNullOfOrNull { it.courseTitle } ?: titles[key.first] ?: key.first, style = MaterialTheme.typography.titleLarge, color = Hub.colors.ink)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Pill(key.first, Hub.colors.cyan); key.second?.let { Pill(componentLabel(it), Hub.colors.mint) }
                 Pill("${trim(known.sumOf { it.weighted!! })} / ${trim(known.sumOf { it.weightage ?: 0.0 })}", Hub.colors.lime)

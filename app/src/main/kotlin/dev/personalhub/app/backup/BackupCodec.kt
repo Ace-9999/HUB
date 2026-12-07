@@ -107,7 +107,7 @@ object BackupCodec {
         .opt("biometric", c.biometric?.let { b -> JSONObject().put("headers", JSONArray(b.headers)).put("rows", JSONArray(b.rows.map { JSONArray(it) }))
             .put("syncedAt", b.syncedAt.toString()).opt("note", b.note) })
     private fun mark(m: MarkComponent) = JSONObject().put("courseCode", m.courseCode).opt("courseType", m.courseType).put("title", m.title).opt("maxMark", m.maxMark)
-        .opt("weightage", m.weightage).opt("scored", m.scored).opt("weighted", m.weighted).opt("status", m.status)
+        .opt("weightage", m.weightage).opt("scored", m.scored).opt("weighted", m.weighted).opt("status", m.status).opt("courseTitle", m.courseTitle)
 
     // ------------------------------------------------------------ decode (strict)
     private var budget = 0
@@ -201,7 +201,7 @@ object BackupCodec {
             emptyList())
     }
 
-    private fun mk(m: JSONObject) = MarkComponent(m.getString("courseCode"), m.s("courseType"), m.getString("title"), m.d("maxMark"), m.d("weightage"), m.d("scored"), m.d("weighted"), m.s("status"))
+    private fun mk(m: JSONObject) = MarkComponent(m.getString("courseCode"), m.s("courseType"), m.getString("title"), m.d("maxMark"), m.d("weightage"), m.d("scored"), m.d("weighted"), m.s("status"), m.s("courseTitle"))
     private fun college(o: JSONObject) = CollegeSnapshot(
         o.optJSONObject("semester")?.let { Semester(it.getString("id"), it.getString("name")) },
         objs(o.getJSONArray("semesters")).map { Semester(it.getString("id"), it.getString("name")) }, o.s("syncedAt")?.let(::inst),

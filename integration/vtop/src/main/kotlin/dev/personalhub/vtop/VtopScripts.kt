@@ -214,11 +214,12 @@ internal object VtopScripts {
     })()"""
 
     /**
-     * Academics -> Biometric Info. The menu path is discovered from the signed-in page's own menu (link text "Biometric"),
-     * with known paths as fallback. If the page is a form (date fields) it is submitted for the last [days] days.
-     * Only bounded table text is returned, plus a structure-only shape for diagnosis.
+     * Academics -> Biometric Info. The page has a date box: one date in, that day's punches out. The menu path is discovered
+     * from the signed-in page's own menu (link text "Biometric"), with known paths as fallback; the date field and the
+     * endpoint come from the page (form action, else an ajax url in its script). Each of the last [days] days is submitted
+     * and tagged with its date. Only bounded table text is returned, plus a structure-only shape for diagnosis.
      */
-    fun biometric(days: Int = 30): String = """
+    fun biometric(days: Int = 7): String = """
     (() => {
       window.__phSync = { phase: 'running', step: 'biometric' };
       $COMMON
@@ -234,39 +235,66 @@ internal object VtopScripts {
           };
           const found = Array.from(document.querySelectorAll('a,button,[data-url]')).filter(e => /biometric/i.test(e.textContent || '') || /biometric/i.test(e.getAttribute('data-url') || ''))
             .map(linkPath).filter(Boolean);
-          const candidates = Array.from(new Set(found.concat(['academics/common/BiometricInfo', 'academics/BiometricInfo', 'academics/common/Biometric']))).slice(0, 6);
+          const menus = Array.from(new Set(found.concat(['academics/common/BiometricInfo', 'academics/BiometricInfo', 'academics/common/Biometric']))).slice(0, 6);
           const pad = n => String(n).padStart(2, '0');
           const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
           const fmt = (d, style) => style === 'iso' ? d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
             : style === 'slash' ? pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear()
+            : style === 'dash' ? pad(d.getDate()) + '-' + pad(d.getMonth() + 1) + '-' + d.getFullYear()
             : pad(d.getDate()) + '-' + MON[d.getMonth()] + '-' + d.getFullYear();
-          const shapes = []; let best = null; let menuPath = null;
-          const useful = r => r.status === 200 && Array.from(r.doc.querySelectorAll('table')).some(t => t.rows.length > 1);
-          for (const path of candidates) {
-            const menu = await post(path, Object.assign({ verifyMenu: 'true', nocache: String(Date.now()) }, base));
-            if (menu.login) { window.__phSync = { phase: 'error', reason: 'session_expired' }; return; }
-            shapes.push(Object.assign({ path, found: found.includes(path) }, shape(menu, null)));
-            if (menu.status !== 200 || menu.raw.length < 200) continue;
-            menuPath = path;
-            if (useful(menu)) { best = menu; break; }
-            // A form page: submit it (own action, else an endpoint named in its script) with a date range.
-            const form = menu.doc.querySelector('form');
-            const action = (form && form.getAttribute('action')) || ((menu.raw.match(/["']([A-Za-z\/]*[Bb]io[A-Za-z\/]*)["']/) || [])[1]) || null;
-            const inputs = Array.from(menu.doc.querySelectorAll('input,select')).map(i => [i.name || i.id, i.type || '', i.value || '']).filter(x => x[0]);
-            const now = new Date(), from = new Date(now.getTime() - ${days} * 86400000);
-            const style = inputs.some(x => x[1] === 'date') ? 'iso' : 'mon';
-            const fields = Object.assign({ x: new Date().toUTCString() }, base);
-            inputs.forEach(([n, t, v]) => { if (!(n in fields)) fields[n] = /from|start/i.test(n) ? fmt(from, style) : /to|end/i.test(n) ? fmt(now, style) : /date/i.test(n) ? fmt(now, style) : v; });
-            if (action) {
-              const p = action.replace(/^\/?vtop\//, '').replace(/^\//, '');
-              let r = await post(p, fields);
-              if (!useful(r)) r = await postMultipart(p, fields);
-              shapes.push(Object.assign({ path: p, submitted: true }, shape(r, null)));
-              if (useful(r)) { best = r; break; }
+          const hasRows = r => r.status === 200 && Array.from(r.doc.querySelectorAll('table')).some(t => t.rows.length > 1);
+          const shapes = []; let menuPath = null; let menu = null;
+          for (const path of menus) {
+            const r = await post(path, Object.assign({ verifyMenu: 'true', nocache: String(Date.now()) }, base));
+            if (r.login) { window.__phSync = { phase: 'error', reason: 'session_expired' }; return; }
+            shapes.push(Object.assign({ path, found: found.includes(path) }, shape(r, null)));
+            if (r.status === 200 && r.raw.length >= 200) { menuPath = path; menu = r; break; }
+          }
+          if (!menu) { window.__phSync = { phase: 'done', mode: 'biometric', menuPath: null, shapes, datasets: { biometric: { status: 204, tables: [] } } }; return; }
+          // The date box: an input typed date, or named/id'd like a date.
+          const inputs = Array.from(menu.doc.querySelectorAll('input,select')).filter(i => (i.name || i.id) && i.type !== 'button' && i.type !== 'submit');
+          const dateInput = inputs.find(i => i.type === 'date') || inputs.find(i => /date|dt/i.test(i.name || i.id));
+          const dateName = dateInput ? (dateInput.name || dateInput.id) : 'fromDate';
+          const placeholder = dateInput ? (dateInput.getAttribute('placeholder') || '') : '';
+          const styles = dateInput && dateInput.type === 'date' ? ['iso'] : /\d{2}\/\d{2}|dd\/mm/i.test(placeholder) ? ['slash', 'mon', 'dash', 'iso'] : ['mon', 'slash', 'dash', 'iso'];
+          const form = menu.doc.querySelector('form');
+          const actions = [];
+          if (form && form.getAttribute('action')) actions.push(form.getAttribute('action'));
+          Array.from(menu.raw.matchAll(/url\s*:\s*["']([A-Za-z\/]+)["']|["']([A-Za-z\/]*(?:[Bb]io|[Pp]unch)[A-Za-z\/]*)["']/g)).forEach(m => actions.push(m[1] || m[2]));
+          const endpoints = Array.from(new Set(actions.map(a => a.replace(/^\/?vtop\//, '').replace(/^\//, '')).filter(a => a && a !== menuPath && !/\.(js|css|png)$/i.test(a)))).slice(0, 6);
+          const fieldsFor = (d, style) => {
+            const f = Object.assign({ x: new Date().toUTCString() }, base);
+            inputs.forEach(i => { const n = i.name || i.id; if (!(n in f) && n !== dateName) f[n] = i.value || ''; });
+            f[dateName] = fmt(d, style);
+            return f;
+          };
+          const today = new Date();
+          const dayAt = k => new Date(today.getFullYear(), today.getMonth(), today.getDate() - k);
+          // Find the endpoint + date style that works on the first day that returns a table (punches can be empty on a day off).
+          let endpoint = null, style = null, multipart = false;
+          const all = []; const statuses = [];
+          // A day with no punches may still answer with an empty table, so any table means the request shape is right.
+          const answers = r => r.status === 200 && !r.login && r.doc.querySelectorAll('table').length > 0;
+          let attempts = 0;
+          outer: for (let k = 0; k < 2 && !endpoint; k++) {
+            for (const ep of endpoints) for (const st of styles) for (const mp of [false, true]) {
+              if (++attempts > 24) break outer;
+              const r = mp ? await postMultipart(ep, fieldsFor(dayAt(k), st)) : await post(ep, fieldsFor(dayAt(k), st));
+              if (hasRows(r) || (k === 1 && answers(r))) { endpoint = ep; style = st; multipart = mp; tables(r.doc).forEach(tb => { tb.context = [fmt(dayAt(k), 'mon')]; all.push(tb); }); statuses.push(r.status); break outer; }
             }
           }
+          if (endpoint) {
+            for (let k = 0; k < ${days}; k++) {
+              if (all.some(tb => tb.context[0] === fmt(dayAt(k), 'mon'))) continue;
+              window.__phSync = { phase: 'running', step: 'biometric ' + (k + 1) + '/${days}' };
+              const r = multipart ? await postMultipart(endpoint, fieldsFor(dayAt(k), style)) : await post(endpoint, fieldsFor(dayAt(k), style));
+              statuses.push(r.status);
+              if (r.status === 200) tables(r.doc).forEach(tb => { tb.context = [fmt(dayAt(k), 'mon')]; all.push(tb); });
+            }
+          }
+          shapes.push({ dateField: safe(dateName) ? dateName : '?', dateType: dateInput ? dateInput.type : 'none', endpoints: endpoints.filter(safe), endpoint, style, statuses });
           window.__phSync = { phase: 'done', mode: 'biometric', menuPath, shapes,
-            datasets: { biometric: best ? { status: best.status, tables: tables(best.doc) } : { status: 204, tables: [] } } };
+            datasets: { biometric: { status: endpoint ? 200 : 204, tables: all } } };
         } catch (e) { window.__phSync = { phase: 'error', reason: 'script_failed' }; }
       })();
       return 'started';

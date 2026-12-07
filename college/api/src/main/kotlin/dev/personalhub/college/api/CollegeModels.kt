@@ -29,7 +29,7 @@ data class AttendanceRecord(val courseCode: String, val courseTitle: String?, va
 }
 
 data class MarkComponent(val courseCode: String, val courseType: String?, val title: String, val maxMark: Double?, val weightage: Double?,
-    val scored: Double?, val weighted: Double?, val status: String?)
+    val scored: Double?, val weighted: Double?, val status: String?, val courseTitle: String? = null)
 
 data class GradeRecord(val courseCode: String, val title: String, val type: String?, val credits: Double?, val grade: String, val examMonth: String?)
 

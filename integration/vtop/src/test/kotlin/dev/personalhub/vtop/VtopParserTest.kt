@@ -197,6 +197,14 @@ class VtopParserTest {
         assertEquals(listOf(listOf("01-Dec-2026", "08:01", "16:40", "Gate Z"), listOf("02-Dec-2026", "08:10", "", "Gate Z")), b.rows)
         assertNull(BiometricParser.parse(listOf(noise), Instant.EPOCH))
     }
+    @Test fun biometricDaysWithoutDateColumnGetTheirDateAndEmptyDaysAddNothing() {
+        val d1 = table(listOf("S.No", "Time", "Device"), listOf("1", "08:01", "Gate Z"), listOf("2", "16:40", "Gate Z"), context = listOf("07-Dec-2026"))
+        val d2 = table(listOf("S.No", "Time", "Device"), listOf("No records found", "", ""), context = listOf("06-Dec-2026"))
+        val d3 = table(listOf("S.No", "Time", "Device"), listOf("1", "08:20", "Gate Y"), context = listOf("05-Dec-2026"))
+        val b = BiometricParser.parse(listOf(d1, d2, d3), Instant.EPOCH)!!
+        assertEquals(listOf("Date", "Time", "Device"), b.headers)
+        assertEquals(listOf(listOf("07-Dec-2026", "08:01", "Gate Z"), listOf("07-Dec-2026", "16:40", "Gate Z"), listOf("05-Dec-2026", "08:20", "Gate Y")), b.rows)
+    }
     @Test fun biometricPageWithoutLogGivesNoteNotFailure() {
         val out = VtopImport.buildBiometric("""{"phase":"done","mode":"biometric","menuPath":null,"datasets":{"biometric":{"status":204,"tables":[]}}}""", Instant.EPOCH)
         val log = (out as SyncOutcome.Biometric).log
@@ -212,7 +220,7 @@ class VtopParserTest {
             .put("datasets", JSONObject().put("marks", JSONObject().put("status", 200).put("tables", marks))).toString()
         val out = VtopImport.buildMarks(payload, "S0")
         out as SyncOutcome.Marks
-        assertEquals("Winter 2025-26", out.semester.name); assertEquals(listOf("ZZZ1001L" to 40.0), out.marks.map { it.courseCode to it.scored })
+        assertEquals("Winter 2025-26", out.semester.name); assertEquals(listOf("ZZZ1001L" to 40.0), out.marks.map { it.courseCode to it.scored }); assertEquals("Synthetic Systems", out.marks.single().courseTitle)
         val unavailable = VtopImport.buildMarks("""{"phase":"error","reason":"semester_unavailable"}""", "S0")
         assertTrue((unavailable as SyncOutcome.Failure).reason.contains("isn't offered"))
     }

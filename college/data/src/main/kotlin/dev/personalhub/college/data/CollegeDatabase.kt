@@ -21,7 +21,7 @@ internal data class MeetingRow(val semesterId: String, val position: Int, val co
 @Entity(tableName = "attendance", primaryKeys = ["semesterId", "position"])
 internal data class AttendanceRow(val semesterId: String, val position: Int, val courseCode: String, val courseTitle: String?, val type: String, val slot: String?, val attended: Int, val total: Int, val portalPercent: Int?)
 @Entity(tableName = "marks", primaryKeys = ["semesterId", "position"])
-internal data class MarkRow(val semesterId: String, val position: Int, val courseCode: String, val courseType: String?, val title: String, val maxMark: Double?, val weightage: Double?, val scored: Double?, val weighted: Double?, val status: String?)
+internal data class MarkRow(val semesterId: String, val position: Int, val courseCode: String, val courseType: String?, val title: String, val maxMark: Double?, val weightage: Double?, val scored: Double?, val weighted: Double?, val status: String?, val courseTitle: String? = null)
 @Entity(tableName = "grades") internal data class GradeRow(@PrimaryKey val position: Int, val courseCode: String, val title: String, val type: String?, val credits: Double?, val grade: String, val examMonth: String?)
 @Entity(tableName = "cgpa") internal data class SummaryRow(@PrimaryKey val id: Int = 1, val creditsRegistered: Double?, val creditsEarned: Double?, val cgpa: Double?)
 @Entity(tableName = "exams", primaryKeys = ["semesterId", "position"])
@@ -107,7 +107,7 @@ internal data class ResultRangeRow(val semesterId: String, val coursePosition: I
     @Query("DELETE FROM marks") suspend fun clearAllMarks()
 }
 
-@Database(entities = [MetaRow::class, SemesterRow::class, CourseRow::class, MeetingRow::class, AttendanceRow::class, MarkRow::class, GradeRow::class, SummaryRow::class, StatusRow::class, ExamRow::class, CalendarRow::class, ResultCourseRow::class, ResultComponentRow::class, ResultRangeRow::class, MarksSyncRow::class, BiometricRow::class], version = 5, exportSchema = true)
+@Database(entities = [MetaRow::class, SemesterRow::class, CourseRow::class, MeetingRow::class, AttendanceRow::class, MarkRow::class, GradeRow::class, SummaryRow::class, StatusRow::class, ExamRow::class, CalendarRow::class, ResultCourseRow::class, ResultComponentRow::class, ResultRangeRow::class, MarksSyncRow::class, BiometricRow::class], version = 6, exportSchema = true)
 internal abstract class CollegeDatabase : RoomDatabase() {
     abstract fun dao(): CollegeDao
     companion object {
@@ -129,6 +129,10 @@ internal abstract class CollegeDatabase : RoomDatabase() {
         /** Additive: the semester GPA as printed by the portal (stored on each result row of that semester). */
         val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) { db.execSQL("ALTER TABLE `result_courses` ADD COLUMN `semesterGpa` REAL") }
+        }
+        /** Additive: subject name on each mark row (the Marks page shows names, also for past semesters). */
+        val MIGRATION_5_6 = object : androidx.room.migration.Migration(5, 6) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) { db.execSQL("ALTER TABLE `marks` ADD COLUMN `courseTitle` TEXT") }
         }
         /** Additive: per-semester marks sync times (marks-only sync) and the Biometric Info log. */
         val MIGRATION_4_5 = object : androidx.room.migration.Migration(4, 5) {
@@ -152,14 +156,14 @@ class RoomCollegeRepository private constructor(private val db: CollegeDatabase)
                 dao.courses(s).map { Course(it.code, it.title, it.type, it.credits, it.slot, it.venue, it.faculty, it.classId) },
                 dao.meetings(s).map { ClassMeeting(it.courseCode, it.component, DayOfWeek.of(it.day), LocalTime.parse(it.start), LocalTime.parse(it.end), it.slot, it.venue) },
                 dao.attendance(s).map { AttendanceRecord(it.courseCode, it.courseTitle, it.type, it.slot, it.attended, it.total, it.portalPercent) },
-                dao.marks(s).map { MarkComponent(it.courseCode, it.courseType, it.title, it.maxMark, it.weightage, it.scored, it.weighted, it.status) },
+                dao.marks(s).map { MarkComponent(it.courseCode, it.courseType, it.title, it.maxMark, it.weightage, it.scored, it.weighted, it.status, it.courseTitle) },
                 dao.grades().map { GradeRecord(it.courseCode, it.title, it.type, it.credits, it.grade, it.examMonth) },
                 dao.summary()?.let { CgpaSummary(it.creditsRegistered, it.creditsEarned, it.cgpa) },
                 dao.statuses().mapNotNull { r -> runCatching { DatasetStatus(Dataset.valueOf(r.dataset), ImportState.valueOf(r.state), r.rows, r.detail) }.getOrNull() },
                 dao.exams(s).map { ExamSlot(it.examType, it.courseCode, it.courseTitle, it.courseType, it.date?.let(java.time.LocalDate::parse), it.session, it.reportingTime, it.examTime, it.venue, it.seatLocation, it.seatNumber) },
                 dao.calendar(s).mapNotNull { r -> runCatching { CalendarDay(java.time.LocalDate.parse(r.date), r.label, CalendarKind.valueOf(r.kind)) }.getOrNull() },
                 results(),
-                dao.allMarks().groupBy { it.semesterId }.mapValues { (_, rows) -> rows.map { MarkComponent(it.courseCode, it.courseType, it.title, it.maxMark, it.weightage, it.scored, it.weighted, it.status) } },
+                dao.allMarks().groupBy { it.semesterId }.mapValues { (_, rows) -> rows.map { MarkComponent(it.courseCode, it.courseType, it.title, it.maxMark, it.weightage, it.scored, it.weighted, it.status, it.courseTitle) } },
                 dao.marksSync().associate { it.semesterId to Instant.ofEpochMilli(it.syncedAt) },
                 dao.biometric()?.let { b -> runCatching { BiometricLog(strings(org.json.JSONArray(b.headers)), org.json.JSONArray(b.rows).let { a -> (0 until a.length()).map { strings(a.getJSONArray(it)) } }, Instant.ofEpochMilli(b.syncedAt), b.note) }.getOrNull() },
             )
@@ -170,7 +174,7 @@ class RoomCollegeRepository private constructor(private val db: CollegeDatabase)
 
     override suspend fun saveMarks(semester: Semester, marks: List<MarkComponent>, at: Instant) = db.withTransaction {
         val s = semester.id
-        dao.clearMarks(s); dao.marks(marks.mapIndexed { i, m -> MarkRow(s, i, m.courseCode, m.courseType, m.title, m.maxMark, m.weightage, m.scored, m.weighted, m.status) })
+        dao.clearMarks(s); dao.marks(marks.mapIndexed { i, m -> MarkRow(s, i, m.courseCode, m.courseType, m.title, m.maxMark, m.weightage, m.scored, m.weighted, m.status, m.courseTitle) })
         dao.marksSync(MarksSyncRow(s, at.toEpochMilli()))
         // Touch meta so observers re-read the snapshot.
         dao.meta()?.let { dao.meta(it.copy(revision = it.revision + 1)) }
@@ -209,7 +213,7 @@ class RoomCollegeRepository private constructor(private val db: CollegeDatabase)
         }
         if (import.ok(Dataset.ATTENDANCE)) { dao.clearAttendance(s); dao.attendance(import.attendance.mapIndexed { i, a -> AttendanceRow(s, i, a.courseCode, a.courseTitle, a.type, a.slot, a.attended, a.total, a.portalPercent) }) }
         if (import.ok(Dataset.MARKS)) {
-            dao.clearMarks(s); dao.marks(import.marks.mapIndexed { i, m -> MarkRow(s, i, m.courseCode, m.courseType, m.title, m.maxMark, m.weightage, m.scored, m.weighted, m.status) })
+            dao.clearMarks(s); dao.marks(import.marks.mapIndexed { i, m -> MarkRow(s, i, m.courseCode, m.courseType, m.title, m.maxMark, m.weightage, m.scored, m.weighted, m.status, m.courseTitle) })
             dao.marksSync(MarksSyncRow(s, now))
         }
         if (import.ok(Dataset.GRADES)) {
@@ -243,6 +247,6 @@ class RoomCollegeRepository private constructor(private val db: CollegeDatabase)
     override fun close() = db.close()
 
     companion object {
-        fun open(context: Context, name: String = "college.db") = RoomCollegeRepository(Room.databaseBuilder(context, CollegeDatabase::class.java, name).addMigrations(CollegeDatabase.MIGRATION_1_2, CollegeDatabase.MIGRATION_2_3, CollegeDatabase.MIGRATION_3_4, CollegeDatabase.MIGRATION_4_5).build())
+        fun open(context: Context, name: String = "college.db") = RoomCollegeRepository(Room.databaseBuilder(context, CollegeDatabase::class.java, name).addMigrations(CollegeDatabase.MIGRATION_1_2, CollegeDatabase.MIGRATION_2_3, CollegeDatabase.MIGRATION_3_4, CollegeDatabase.MIGRATION_4_5, CollegeDatabase.MIGRATION_5_6).build())
     }
 }
