@@ -136,7 +136,7 @@ private val palette @Composable get() = listOf(Hub.colors.lime, Hub.colors.mint,
     val today = next.at.toLocalDate() == LocalDate.now()
     HubCard(if (today) "$label · ${next.at.toLocalTime().format(timeFmt)}" else "$label · ${next.at.dayOfWeek.getDisplayName(NameStyle.SHORT, Locale.getDefault())} ${next.at.toLocalTime().format(timeFmt)}",
         modifier, color = courseColor(s, m.courseCode), onClick = onClick, trailing = position?.let { p -> { Pill(p, Hub.colors.surface) } }) {
-        Text(next.course?.title ?: m.courseCode, style = MaterialTheme.typography.headlineSmall, color = Hub.colors.onAccent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(next.course?.title ?: m.courseCode, style = MaterialTheme.typography.headlineSmall, color = Hub.colors.onAccent)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Pill(m.courseCode, Hub.colors.surface)
             Pill(componentLabel(m.component), Hub.colors.surface)
@@ -244,15 +244,16 @@ private val weekDays = listOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WED
     val course = s.course(m.courseCode, m.component)
     HubSurface(Modifier.fillMaxWidth(), shadow = 3.dp) {
       Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Each card is as tall as its content; the colour bar follows the card's height.
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
             Column(Modifier.width(66.dp)) {
                 Text(m.start.format(timeFmt), style = MaterialTheme.typography.titleSmall, color = Hub.colors.ink)
                 Text(m.end.format(timeFmt), style = MaterialTheme.typography.bodySmall, color = Hub.colors.inkSoft)
             }
-            Box(Modifier.width(6.dp).height(44.dp).clip(RoundedCornerShape(3.dp)).background(courseColor(s, m.courseCode)).border(1.dp, Hub.colors.outline, RoundedCornerShape(3.dp)))
+            Box(Modifier.width(6.dp).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(courseColor(s, m.courseCode)).border(1.dp, Hub.colors.outline, RoundedCornerShape(3.dp)))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(course?.title ?: m.courseCode, style = MaterialTheme.typography.titleMedium, color = Hub.colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text(course?.title ?: m.courseCode, style = MaterialTheme.typography.titleMedium, color = Hub.colors.ink, modifier = Modifier.weight(1f))
                     // Book = theory, computer = lab (replaces the "Theory"/"Lab" bubble).
                     val lab = componentOf(m.component) == "LAB"
                     Icon(if (lab) HubIcons.Computer else HubIcons.Book, componentLabel(m.component), tint = Hub.colors.ink, modifier = Modifier.padding(top = 2.dp).size(18.dp))
@@ -301,7 +302,7 @@ private val weekDays = listOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WED
         HubPanel {
             Row(verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(a.courseTitle ?: s.course(a.courseCode, a.type)?.title ?: a.courseCode, style = MaterialTheme.typography.titleLarge, color = Hub.colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(a.courseTitle ?: s.course(a.courseCode, a.type)?.title ?: a.courseCode, style = MaterialTheme.typography.titleLarge, color = Hub.colors.ink)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { Pill(a.courseCode, Hub.colors.cyan); if (a.type.isNotBlank()) Pill(componentLabel(a.type), Hub.colors.mint) }
                 }
                 Column(horizontalAlignment = Alignment.End) {
@@ -466,7 +467,7 @@ private val examDateFmt = DateTimeFormatter.ofPattern("EEE d MMM")
     HubPanel(color = if (past) Hub.colors.raised else Hub.colors.surface) {
         Row(verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(s.course(e.courseCode)?.title ?: e.courseTitle ?: e.courseCode, style = MaterialTheme.typography.titleLarge, color = Hub.colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(s.course(e.courseCode)?.title ?: e.courseTitle ?: e.courseCode, style = MaterialTheme.typography.titleLarge, color = Hub.colors.ink)
                 // Seat number and seat position (e.g. R1C4) are what a student needs at the hall, so they get bubbles like the course code.
                 // Everything visible at a glance: compact bubbles that wrap to a second line rather than scrolling sideways.
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -556,7 +557,7 @@ private val examDateFmt = DateTimeFormatter.ofPattern("EEE d MMM")
     if (courses.isEmpty()) { EmptyState("No credit data", "Course credits come from the timetable sync. Sync again once registration shows credits."); return }
     courses.forEach { c ->
         HubPanel(padding = 14.dp) {
-            Text(c.title, style = MaterialTheme.typography.titleLarge, color = Hub.colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(c.title, style = MaterialTheme.typography.titleLarge, color = Hub.colors.ink)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Pill(c.code, Hub.colors.cyan); if (c.type.isNotBlank()) Pill(componentLabel(c.type), Hub.colors.mint)
                 Spacer(Modifier.weight(1f)); Pill("${trim(c.credits!!)} Credits", Hub.colors.apricot)
@@ -594,7 +595,7 @@ private val examDateFmt = DateTimeFormatter.ofPattern("EEE d MMM")
             s.grades.forEach { g ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(g.courseCode, style = MaterialTheme.typography.labelMedium, color = Hub.colors.inkSoft, modifier = Modifier.width(86.dp))
-                    Text(g.title, style = MaterialTheme.typography.bodyMedium, color = Hub.colors.ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(g.title, style = MaterialTheme.typography.bodyMedium, color = Hub.colors.ink, modifier = Modifier.weight(1f))
                     g.credits?.let { Text(trim(it), style = MaterialTheme.typography.labelMedium, color = Hub.colors.inkSoft) }
                     Pill(g.grade, if (g.grade == "S" || g.grade == "A") Hub.colors.lime else if (g.grade == "F") Hub.colors.peach else Hub.colors.mint)
                 }
@@ -615,7 +616,7 @@ private fun shortSemester(name: String): String {
     HubSurface(Modifier.fillMaxWidth(), shadow = 3.dp, onClick = { open = true }, onClickLabel = "Show ${c.title} marks") {
         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(c.title, style = MaterialTheme.typography.titleMedium, color = Hub.colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(c.title, style = MaterialTheme.typography.titleMedium, color = Hub.colors.ink)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Pill(c.code, Hub.colors.cyan, small = true); c.type?.let { Pill(componentLabel(it), Hub.colors.mint, small = true) }
                     c.credits?.let { Pill("${trim(it)} ${if (it == 1.0) "Credit" else "Credits"}", Hub.colors.apricot, small = true) }
