@@ -146,6 +146,8 @@ class VtopSyncView(context: Context, private val status: (String) -> Unit) : Web
     private var openingLogin = false
     private var triedStudentEntry = false
     private var attemptedLogin = false
+    /** True when the last sign-in stopped because the portal asked for a captcha/challenge before the saved login was sent. */
+    var challenged = false; private set
     private val revealLogin = Runnable {
         if (!released && !signedInReported && mainFailure == null) {
             visibility = VISIBLE
@@ -213,6 +215,7 @@ class VtopSyncView(context: Context, private val status: (String) -> Unit) : Web
         navigation++
         signedInReported = false
         attemptedLogin = false
+        challenged = false
         triedStudentEntry = false
         openingLogin = false
         main.removeCallbacks(revealLogin)
@@ -285,7 +288,13 @@ class VtopSyncView(context: Context, private val status: (String) -> Unit) : Web
                     main.removeCallbacks(revealLogin)
                     main.postDelayed(revealLogin, 8_000)
                     evaluateJavascript(PortalSignIn.fill(credentials.first, credentials.second)) { result ->
-                        if (generation == navigation && VtopScripts.unquote(result) != "submitted") revealLogin.run()
+                        val outcome = VtopScripts.unquote(result)
+                        if (outcome != "submitted") {
+                            // Nothing was sent: keep the saved login enabled and report why sign-in stopped.
+                            rememberedLogin?.notSubmitted()
+                            challenged = outcome == "challenge"
+                            if (generation == navigation) revealLogin.run()
+                        }
                     }
                 }
             } else if (openingLogin && finished && state == "other") {

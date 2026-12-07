@@ -72,7 +72,7 @@ private val palette @Composable get() = listOf(Hub.colors.lime, Hub.colors.mint,
     HubPanel(padding = 22.dp) {
         Pill("VTOP · CHENNAI", Hub.colors.lime)
         Text("Connect your college account", style = MaterialTheme.typography.displaySmall, color = Hub.colors.ink)
-        Text("You'll sign in on the official portal inside this app. Your password and captcha stay on the portal page — HUB never reads or stores them.",
+        Text("Sign in once with your VTOP username and password. HUB keeps them encrypted on this phone and uses them only to sign in to the official portal when you sync.",
             style = MaterialTheme.typography.bodyLarge, color = Hub.colors.inkSoft)
         HubButton("Connect VTOP", { onConnect(null, true) }, Modifier.fillMaxWidth(), trailingIcon = HubIcons.Arrow)
         Text("Timetable, attendance, marks and grade history are saved on this device for offline use.", style = MaterialTheme.typography.bodySmall,
@@ -168,7 +168,7 @@ private val palette @Composable get() = listOf(Hub.colors.lime, Hub.colors.mint,
         HubButton("Full refresh", { onConnect(s.semester?.id, true) }, tone = ButtonTone.Plain, compact = true, icon = HubIcons.Sync)
         Text("Sync now refreshes timetable, attendance, marks and exams. Grade history and the academic calendar refresh on semester change or Full refresh.",
             style = MaterialTheme.typography.bodySmall, color = Hub.colors.inkSoft)
-        if (confirm) Text("Disconnect deletes saved academic data from this device and signs the portal session out.", style = MaterialTheme.typography.bodySmall, color = Hub.colors.danger)
+        if (confirm) Text("Disconnect deletes saved academic data from this device, signs the portal session out and forgets your saved VTOP login.", style = MaterialTheme.typography.bodySmall, color = Hub.colors.danger)
     }
 }
 

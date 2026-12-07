@@ -610,3 +610,23 @@ the saved login. Disconnect clears it. Backups exclude it.
 Code and verification are indexed in `docs/code_inventory.md` and `docs/evidence/I02/checks.md`.
 Pending on the owner's phone: save once, wait for actual expiry, refresh, and confirm
 the newly fetched data. Promote remembered login to the fast build after that check.
+
+### College sync in the background with a login page (COL-01, COL-02, COL-06) — 7 December 2026
+
+Sync no longer opens a separate screen. MainActivity runs the official portal
+invisibly. It resumes the session or signs in with the saved login, then saves the
+data. Progress shows as a thin line and a status message at the top of the app. A
+finished sync clears after 4 seconds. A failed sync keeps a banner with its fix.
+
+A sync without a saved login opens a full **VTOP login** page with username,
+password, show/hide and an option to use the website instead. If VTOP rejects the
+saved login, the banner offers **Update login**. If VTOP shows a captcha, it offers
+**Sign in on VTOP**. `CollegeConnectActivity` is now only this manual fallback.
+After sign-in it returns the request and the background sync continues. **Settings
+→ VTOP login** handles add, update and forget. The remember and forget buttons and
+the dialog on the portal screen were removed. The saved login now works in every
+build. College connect and disconnect text now matches this behaviour.
+
+Evidence: `docs/evidence/I02/checks.md`. Pending on the owner's phone: live
+expiry, sign-in and sync through the top bar, wrong-password banner, captcha
+fallback, forget and disconnect.

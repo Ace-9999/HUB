@@ -46,11 +46,13 @@ class PersonalHubApplication : Application(), dev.personalhub.monitoring.UsageHo
     }
     /** Outlives activities so an acknowledged sync save is not cancelled by closing the portal screen. */
     val scope = CoroutineScope(SupervisorJob())
+    /** Saved VTOP login (device-encrypted); College sync signs in with it. */
+    val vtopAccount by lazy { VtopAccount(this) }
     override fun onCreate() {
         super.onCreate()
         SessionHooks.clear = {
             VtopSyncView.clearSession()
-            dev.personalhub.vtop.RememberedLogin(this).clear()
+            vtopAccount.forget()
         }
         // Debug builds record layout id names (no text) for on-device classifier calibration.
         if (BuildConfig.DEBUG) dev.personalhub.monitoring.Calibration.enabled = true

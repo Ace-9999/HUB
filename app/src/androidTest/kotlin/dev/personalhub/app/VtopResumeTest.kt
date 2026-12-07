@@ -71,7 +71,9 @@ class VtopResumeTest {
                     assertEquals(if (remembered) PortalPolicy.landing + "login" else PortalPolicy.content, portal.url)
                     assertEquals(active, signedIn)
                     assertEquals(if (active) View.INVISIBLE else View.VISIBLE, portal.visibility)
-                    if (remembered) assertEquals(active, portal.rememberedLogin?.enabled)
+                    // A challenge means nothing was submitted, so the saved login stays enabled.
+                    if (remembered) assertEquals(true, portal.rememberedLogin?.enabled)
+                    assertEquals(remembered && !active, portal.challenged)
                 }
             } finally {
                 scenario.onActivity {

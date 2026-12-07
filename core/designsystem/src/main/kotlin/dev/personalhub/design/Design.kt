@@ -293,9 +293,10 @@ enum class ButtonTone { Primary, Plain, Danger, Mint }
 
 @Composable fun HubDivider(modifier: Modifier = Modifier) { Box(modifier.fillMaxWidth().height(Hub.Stroke).background(Hub.colors.outline)) }
 
-/** [committed]: a saved value shows greyed out until the field is tapped again. */
+/** [committed]: a saved value shows greyed out until the field is tapped again. [secret]: masked password entry. */
 @Composable fun HubField(value: String, onValue: (String) -> Unit, label: String, modifier: Modifier = Modifier, placeholder: String = "",
-    singleLine: Boolean = true, number: Boolean = false, committed: Boolean = false, trailing: (@Composable () -> Unit)? = null) {
+    singleLine: Boolean = true, number: Boolean = false, committed: Boolean = false, secret: Boolean = false,
+    keyboard: KeyboardOptions? = null, trailing: (@Composable () -> Unit)? = null) {
     val c = Hub.colors
     var focused by remember { mutableStateOf(false) }
     val dim = committed && !focused
@@ -306,7 +307,8 @@ enum class ButtonTone { Primary, Plain, Danger, Mint }
                 Box(Modifier.weight(1f).padding(vertical = 14.dp)) {
                     if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = c.inkSoft)
                     BasicTextField(value, onValue, singleLine = singleLine, textStyle = MaterialTheme.typography.bodyLarge.copy(color = if (dim) c.inkSoft else c.ink), cursorBrush = SolidColor(c.ink),
-                        keyboardOptions = if (number) KeyboardOptions(keyboardType = KeyboardType.Decimal) else KeyboardOptions.Default,
+                        keyboardOptions = keyboard ?: if (number) KeyboardOptions(keyboardType = KeyboardType.Decimal) else KeyboardOptions.Default,
+                        visualTransformation = if (secret) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
                         modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused })
                 }
                 trailing?.invoke()

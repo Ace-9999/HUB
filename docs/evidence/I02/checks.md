@@ -40,3 +40,26 @@ Pending physical acceptance in the connected debug build: use Remember VTOP logi
 let the portal session expire, then refresh and compare a fetched value with VTOP.
 Check the challenge, forget and disconnect flows on the phone. The fast build only
 enables session reuse until fresh sign-in has been verified on the live portal.
+
+## Background sync and login page — 7 December 2026
+
+Sync runs from MainActivity in an invisible portal view. A progress line and a
+status message show at the top of the app. The saved VTOP login is now used in every
+build because the owner reported that remembered sign-in works on the phone.
+Without a saved login or a live session, a sign-in opens the Compose credentials
+page, which is hidden from screenshots. When VTOP rejects the saved login, a banner
+offers **Update login**. When VTOP shows a captcha, nothing is submitted, the saved
+login stays enabled, and the banner offers **Sign in on VTOP**. That opens the
+official page. After sign-in, the sync continues in the background. Settings has
+the VTOP login card for adding, updating or forgetting the login.
+
+PASS: JVM tests, connected debug, demo debug and connected fast builds, and both
+debug lint tasks. On the API 29 emulator, 7 of 7 instrumented tests passed,
+including the four synthetic VTOP sign-in tests. The captcha case now expects the
+saved login to stay enabled and `challenged` to be true. The emulator checked the
+credentials page, Settings card, progress line and failure banner, using synthetic
+states only. No owner credentials were used.
+PENDING (owner's phone): save a login on the page, sync with an expired session,
+and confirm the top bar shows progress and then "College synced". Enter a wrong
+password and confirm **Update login** appears. Then check captcha fallback, forget
+and disconnect.

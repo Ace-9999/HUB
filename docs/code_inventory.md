@@ -20,12 +20,14 @@ Purpose comments in source and the progress log describe responsibilities.
 | `app/src/main/kotlin/dev/personalhub/app/backup/BackupManager.kt` | Source/config/schema |
 | `app/src/main/kotlin/dev/personalhub/app/BlockedActivity.kt` | Source/config/schema |
 | `app/src/main/kotlin/dev/personalhub/app/CollegeConnectActivity.kt` | Source/config/schema |
+| `app/src/main/kotlin/dev/personalhub/app/CollegeSync.kt` | Source/config/schema |
 | `app/src/main/kotlin/dev/personalhub/app/DemoData.kt` | Source/config/schema |
 | `app/src/main/kotlin/dev/personalhub/app/GoogleTasksHost.kt` | Source/config/schema |
 | `app/src/main/kotlin/dev/personalhub/app/MainActivity.kt` | Source/config/schema |
 | `app/src/main/kotlin/dev/personalhub/app/PersonalHubApplication.kt` | Source/config/schema |
 | `app/src/main/kotlin/dev/personalhub/app/Reminders.kt` | Source/config/schema |
 | `app/src/main/kotlin/dev/personalhub/app/TodayWidgets.kt` | Source/config/schema |
+| `app/src/main/kotlin/dev/personalhub/app/VtopLogin.kt` | Source/config/schema |
 | `app/src/main/res/drawable/ic_launcher_background.xml` | Source/config/schema |
 | `app/src/main/res/drawable/ic_launcher_foreground.xml` | Source/config/schema |
 | `app/src/main/res/drawable/ic_launcher_monochrome.xml` | Source/config/schema |

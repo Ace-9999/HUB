@@ -71,6 +71,15 @@ class MainActivity : ComponentActivity() {
             override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult?) { FocusLock.unlock() }
         })
     }
+    /** Manual VTOP website sign-in (captcha fallback); a signed-in result continues the sync in the background. */
+    private val portalSignIn: androidx.activity.result.ActivityResultLauncher<Intent> =
+        registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
+            if (r.resultCode == RESULT_OK) collegeSync.request(SyncRequest.from(r.data))
+        }
+    val collegeSync: CollegeSync by lazy {
+        CollegeSync(this, application as PersonalHubApplication) { request -> portalSignIn.launch(request.into(Intent(this, CollegeConnectActivity::class.java))) }
+    }
+    override fun onDestroy() { collegeSync.dispose(); super.onDestroy() }
     override fun onStop() { super.onStop(); if (!isChangingConfigurations) FocusLock.lock() }
     override fun onStart() {
         super.onStart()
@@ -88,7 +97,7 @@ class MainActivity : ComponentActivity() {
                 val dark = Hub.colors.dark
                 val view = androidx.compose.ui.platform.LocalView.current
                 SideEffect { androidx.core.view.WindowCompat.getInsetsController(window, view).run { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark } }
-                HubApp(app, theme, intent?.getBooleanExtra(OPEN_USAGE, false) == true, openTarget)
+                HubApp(app, theme, collegeSync, intent?.getBooleanExtra(OPEN_USAGE, false) == true, openTarget)
             }
         }
     }
@@ -100,7 +109,7 @@ private val navItems = listOf(NavItem("today", "Today", HubIcons.Home), NavItem(
 
 private val tabs = listOf("today", "college", "training", "focus")
 
-@Composable fun HubApp(app: PersonalHubApplication, theme: String, openUsage: Boolean = false, target: MutableState<String?> = remember { mutableStateOf(null) }) {
+@Composable fun HubApp(app: PersonalHubApplication, theme: String, sync: CollegeSync, openUsage: Boolean = false, target: MutableState<String?> = remember { mutableStateOf(null) }) {
     // Bottom destinations are pages of a horizontal pager: swipe or tap to move between Today, College, Train and Focus.
     val pager = rememberPagerState(initialPage = if (openUsage) 3 else 0) { tabs.size }
     var settings by rememberSaveable { mutableStateOf(false) }
@@ -126,12 +135,13 @@ private val tabs = listOf("today", "college", "training", "focus")
     val connect: (String?, Boolean) -> Unit = { semester, force ->
         val snap = college.state.value.snapshot
         val full = force || semester == null || semester != snap.semester?.id || snap.calendar.isEmpty() || snap.results.isEmpty()
-        context.startActivity(Intent(context, CollegeConnectActivity::class.java).putExtra(CollegeConnectActivity.FULL, full).apply { semester?.let { putExtra(CollegeConnectActivity.SEMESTER, it) } })
+        sync.request(SyncRequest(semester, full))
     }
     // Short syncs: marks for one semester, or Biometric Info only.
     val partial: (dev.personalhub.feature.college.PartialSync, String?) -> Unit = { kind, semester ->
-        context.startActivity(Intent(context, CollegeConnectActivity::class.java).putExtra(CollegeConnectActivity.MODE, kind.name).apply { semester?.let { putExtra(CollegeConnectActivity.SEMESTER, it) } })
+        sync.request(SyncRequest(semester, mode = dev.personalhub.vtop.SyncMode.valueOf(kind.name)))
     }
+    val loginPrompt = sync.loginPrompt
     val selected = tabs[pager.currentPage]
     val googleControls = remember {
         GoogleTasksControls(app.googleTasks.state, app.settings.googleTasks,
@@ -140,7 +150,7 @@ private val tabs = listOf("today", "college", "training", "focus")
             disconnect = { scope.launch { app.settings.googleTasks(false); app.googleTasks.cancel(context) } },
             dismissed = app.settings.googleTasksDismissed, setDismissed = { d -> scope.launch { app.settings.googleTasksDismissed(d) } })
     }
-    val go: (String) -> Unit = { tab -> settings = false; inbox = false; scope.launch { pager.animateScrollToPage(tabs.indexOf(tab)) } }
+    val go: (String) -> Unit = { tab -> settings = false; inbox = false; sync.closeLogin(); scope.launch { pager.animateScrollToPage(tabs.indexOf(tab)) } }
     val openTarget: (String) -> Unit = { t ->
         when (t) {
             "marks" -> { collegePage = CollegePage.MARKS; go("college") }
@@ -165,8 +175,9 @@ private val tabs = listOf("today", "college", "training", "focus")
         scope.launch { scrolls.getValue(tab).animateScrollTo(0) }
     }
 
-    BackHandler(enabled = settings || inbox || collegePage != CollegePage.OVERVIEW || trainNav.page != dev.personalhub.feature.training.TrainPage.OVERVIEW || pager.currentPage != 0) {
+    BackHandler(enabled = loginPrompt != null || settings || inbox || collegePage != CollegePage.OVERVIEW || trainNav.page != dev.personalhub.feature.training.TrainPage.OVERVIEW || pager.currentPage != 0) {
         when {
+            loginPrompt != null -> sync.closeLogin()
             inbox -> inbox = false
             settings -> settings = false
             selected == "college" && collegePage != CollegePage.OVERVIEW -> collegePage = CollegePage.OVERVIEW
@@ -207,16 +218,23 @@ private val tabs = listOf("today", "college", "training", "focus")
                     }
                 }
                 androidx.compose.animation.AnimatedVisibility(visible = settings, enter = slideInHorizontally(tween(260)) { it / 4 } + fadeIn(tween(200)), exit = slideOutHorizontally(tween(220)) { it / 4 } + fadeOut(tween(160))) {
-                    HubCanvas { PageColumn(rememberScrollState()) { SettingsScreen(app, theme, googleControls) { settings = false } } }
+                    HubCanvas { PageColumn(rememberScrollState()) { SettingsScreen(app, theme, googleControls, onVtopLogin = { sync.openLogin() }) { settings = false } } }
                 }
                 androidx.compose.animation.AnimatedVisibility(visible = inbox, enter = slideInHorizontally(tween(260)) { it / 4 } + fadeIn(tween(200)), exit = slideOutHorizontally(tween(220)) { it / 4 } + fadeOut(tween(160))) {
                     HubCanvas { PageColumn(rememberScrollState()) { InboxScreen(app, close = { inbox = false }, open = { t -> inbox = false; openTarget(t) }) } }
                 }
+                // Credentials page: keeps the last prompt while it animates out.
+                var lastPrompt by remember { mutableStateOf<LoginPrompt?>(null) }
+                if (loginPrompt != null) lastPrompt = loginPrompt
+                androidx.compose.animation.AnimatedVisibility(visible = loginPrompt != null, enter = slideInHorizontally(tween(260)) { it / 4 } + fadeIn(tween(200)), exit = slideOutHorizontally(tween(220)) { it / 4 } + fadeOut(tween(160))) {
+                    lastPrompt?.let { p -> HubCanvas { PageColumn(rememberScrollState()) { VtopLoginScreen(p, app.vtopAccount, sync) } } }
+                }
                 // Canvas-coloured scrim keeps scrolled content out from under the status bar icons.
                 Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(Hub.colors.canvas).align(Alignment.TopCenter))
+                SyncStatusBar(sync, Modifier.align(Alignment.TopCenter))
                 FocusUndoBar(focus, Modifier.align(Alignment.BottomCenter).padding(horizontal = Hub.ScreenPadding, vertical = 12.dp))
             }
-            HubBottomBar(navItems, if (settings || inbox) null else selected, { tab -> if (tab == selected && !settings && !inbox) reselect(tab) else go(tab) })
+            HubBottomBar(navItems, if (settings || inbox || loginPrompt != null) null else selected, { tab -> if (tab == selected && !settings && !inbox && loginPrompt == null) reselect(tab) else go(tab) })
         }
     }
 }
@@ -298,7 +316,7 @@ object FocusLock {
     }
 }
 
-@Composable private fun SettingsScreen(app: PersonalHubApplication, theme: String, google: GoogleTasksControls, close: () -> Unit) {
+@Composable private fun SettingsScreen(app: PersonalHubApplication, theme: String, google: GoogleTasksControls, onVtopLogin: () -> Unit, close: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var page by rememberSaveable { mutableStateOf("main") }
@@ -321,6 +339,7 @@ object FocusLock {
             androidx.compose.material3.Icon(HubIcons.Arrow, null, tint = Hub.colors.ink)
         }
     }
+    VtopLoginCard(app.vtopAccount, onVtopLogin)
     GoogleTasksSettingsCard(google)
     UpdatesCard(app)
     HubCard("Appearance") {

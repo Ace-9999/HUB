@@ -34,17 +34,24 @@ class RememberedLogin(context: Context) {
 
     internal fun begin(): Pair<String, String>? {
         if (!enabled || !prefs.edit().putBoolean("pending", true).commit()) return null
-        return runCatching {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            val iv = Base64.decode(prefs.getString("iv", ""), Base64.DEFAULT)
-            cipher.init(Cipher.DECRYPT_MODE, store().getKey(ALIAS, null), GCMParameterSpec(128, iv))
-            val data = cipher.doFinal(Base64.decode(prefs.getString("sealed", ""), Base64.DEFAULT))
-            try { JSONArray(data.toString(Charsets.UTF_8)).let { it.getString(0) to it.getString(1) } }
-            finally { data.fill(0) }
-        }.getOrNull()
+        return open()
     }
 
+    /** The saved username only (shown in Settings and prefilled when updating); null if nothing readable is saved. */
+    fun username(): String? = if (stored) open()?.first else null
+
+    private fun open(): Pair<String, String>? = runCatching {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        val iv = Base64.decode(prefs.getString("iv", ""), Base64.DEFAULT)
+        cipher.init(Cipher.DECRYPT_MODE, store().getKey(ALIAS, null), GCMParameterSpec(128, iv))
+        val data = cipher.doFinal(Base64.decode(prefs.getString("sealed", ""), Base64.DEFAULT))
+        try { JSONArray(data.toString(Charsets.UTF_8)).let { it.getString(0) to it.getString(1) } }
+        finally { data.fill(0) }
+    }.getOrNull()
+
     internal fun succeeded() { prefs.edit().remove("pending").apply() }
+    /** The credentials were never submitted (e.g. the portal showed a captcha), so this was not a failed attempt. */
+    internal fun notSubmitted() = succeeded()
     fun clear() {
         prefs.edit().clear().apply()
         store().deleteEntry(ALIAS)
