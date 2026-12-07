@@ -331,6 +331,25 @@ object VtopParser {
     }
 }
 
+/** Academics -> Biometric Info: the portal's punch table as headers + rows (columns vary, so they are kept as text). */
+object BiometricParser {
+    private val SERIAL = Regex("""^(s\.?\s?no\.?|sl\.?\s?no\.?|sno|#|serial.*)$""")
+    private val KEYS = listOf("date", "time", "in", "out", "location", "device", "punch", "entry", "exit", "status")
+    /** Picks the table whose header mentions date/time (most rows wins); drops serial-number columns and blank rows. */
+    fun parse(tables: List<PortalTable>, at: java.time.Instant, maxRows: Int = 400): BiometricLog? {
+        val scored = tables.mapNotNull { t ->
+            val hr = (0 until minOf(4, t.rows.size)).firstOrNull { r -> Header.expand(t.rows[r]).map(::norm).count { c -> KEYS.any { k -> c == k || c.startsWith("$k ") || c.endsWith(" $k") || c.contains(" $k ") } } >= 1 &&
+                Header.expand(t.rows[r]).map(::norm).any { it.contains("date") || it.contains("time") } } ?: return@mapNotNull null
+            val body = t.rows.drop(hr + 1).map { Header.expand(it) }.filter { row -> row.any { it.isNotBlank() } }
+            if (body.isEmpty()) null else Triple(Header.expand(t.rows[hr]), body, hr)
+        }
+        val (head, body, _) = scored.maxByOrNull { it.second.size } ?: return null
+        val keep = head.indices.filter { i -> !SERIAL.matches(norm(head[i])) && (head[i].isNotBlank() || body.any { it.getOrNull(i).orEmpty().isNotBlank() }) }
+            .distinctBy { i -> head[i] to body.map { it.getOrNull(i) } }
+        return BiometricLog(keep.map { head[it].trim() }, body.take(maxRows).map { row -> keep.map { row.getOrNull(it).orEmpty().trim() } }, at)
+    }
+}
+
 /**
  * Structure-only description of a sync payload for debugging parser mismatches: table sizes and which known
  * header labels appeared. Contains no cell values, names, numbers or identifiers.

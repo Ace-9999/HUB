@@ -56,6 +56,27 @@ class CollegePersistenceTest {
             } finally { repo.close() }
         } finally { context.deleteDatabase(name) }
     }
+    @Test fun schemaFourMigratesAndMarksOnlySyncAndBiometricPersist() = runBlocking<Unit> {
+        val name = "test-${UUID.randomUUID()}.db"
+        try {
+            helper.createDatabase(name, 4).apply { execSQL("INSERT INTO college_meta VALUES (1, 'S1', 'Synthetic', 1000, 1)"); close() }
+            helper.runMigrationsAndValidate(name, 5, true, CollegeDatabase.MIGRATION_4_5).close()
+            val repo = RoomCollegeRepository.open(context, name)
+            try {
+                repo.save(import(s1, 2000, 20, listOf(ok(Dataset.TIMETABLE), ok(Dataset.MARKS))).copy(marks = listOf(MarkComponent("ZZZ1001L", "ETH", "CAT1", 50.0, 15.0, 40.0, 12.0, null))))
+                // Marks-only sync of another semester leaves the current semester's rows alone.
+                repo.saveMarks(s2, listOf(MarkComponent("ZZZ2002L", "ETH", "FAT", 100.0, 40.0, 80.0, 32.0, null)), Instant.ofEpochMilli(5000))
+                repo.saveBiometric(BiometricLog(listOf("Date", "In", "Out"), listOf(listOf("01-Dec-2026", "08:01", "16:40")), Instant.ofEpochMilli(6000)))
+                val s = repo.snapshots.first()
+                assertEquals(listOf("CAT1"), s.marks.map { it.title })
+                assertEquals(listOf("FAT"), s.marksFor("S2").map { it.title })
+                assertEquals(Instant.ofEpochMilli(5000), s.marksSyncedAt["S2"]); assertEquals(Instant.ofEpochMilli(2000), s.marksSyncedAt["S1"])
+                assertEquals(listOf("16:40"), s.biometric!!.rows.map { it[2] }); assertEquals("S1", s.semester!!.id)
+                repo.clear(); repo.save(import(s1, 7000, 20, listOf(ok(Dataset.TIMETABLE))))
+                assertNull(repo.snapshots.first().biometric); assertTrue(repo.snapshots.first().marksFor("S2").isEmpty())
+            } finally { repo.close() }
+        } finally { context.deleteDatabase(name) }
+    }
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val s1 = Semester("S1", "Synthetic Fall"); private val s2 = Semester("S2", "Synthetic Winter")
     private fun import(sem: Semester, at: Long, attendance: Int?, statuses: List<DatasetStatus>) = CollegeImport(sem, listOf(s1, s2), Instant.ofEpochMilli(at),

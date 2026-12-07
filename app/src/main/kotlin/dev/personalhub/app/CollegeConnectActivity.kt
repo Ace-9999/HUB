@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.dp
 import dev.personalhub.college.api.ImportState
 import dev.personalhub.design.*
+import dev.personalhub.vtop.SyncMode
 import dev.personalhub.vtop.SyncOutcome
 import dev.personalhub.vtop.VtopDiagnostics
 import dev.personalhub.vtop.VtopSyncView
@@ -33,6 +34,7 @@ class CollegeConnectActivity : ComponentActivity() {
     private val status = mutableStateOf("Opening the official portal…")
     private val phase = mutableStateOf(Phase.SIGN_IN)
     private val result = mutableStateOf<List<String>>(emptyList())
+    @Volatile private var semesterNames: List<dev.personalhub.college.api.Semester> = emptyList()
     private enum class Phase { SIGN_IN, SYNCING, DONE, FAILED }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -40,6 +42,7 @@ class CollegeConnectActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) // owner login is never captured
         val app = application as PersonalHubApplication
         val semester = intent.getStringExtra(SEMESTER)
+        app.scope.launch { semesterNames = runCatching { app.college.snapshots.first().semesters }.getOrDefault(emptyList()) }
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; fitsSystemWindows = true }
         val header = ComposeView(this).apply { setContent { PersonalHubTheme("light") { Header(::finish, ::retry) } } }
         root.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -53,8 +56,26 @@ class CollegeConnectActivity : ComponentActivity() {
     private fun startSync(app: PersonalHubApplication, semester: String?) {
         if (phase.value == Phase.SYNCING) return
         phase.value = Phase.SYNCING
-        portal.sync(semester, intent.getBooleanExtra(FULL, true)) { outcome ->
+        val mode = runCatching { SyncMode.valueOf(intent.getStringExtra(MODE) ?: "ALL") }.getOrDefault(SyncMode.ALL)
+        portal.sync(semester, intent.getBooleanExtra(FULL, true), mode, semesterNames) { outcome ->
             when (outcome) {
+                is SyncOutcome.Marks -> app.scope.launch {
+                    val before = runCatching { app.college.snapshots.first() }.getOrNull()
+                    runCatching { app.college.saveMarks(outcome.semester, outcome.marks, java.time.Instant.now()) }.onSuccess {
+                        before?.let { b -> runCatching { CollegeNotices.afterMarksSync(app, b, outcome.semester, outcome.marks) } }
+                        result.value = listOf("Marks: ${outcome.status.detail}")
+                        status.value = "Saved marks for ${outcome.semester.name}."
+                        phase.value = Phase.DONE
+                    }.onFailure { status.value = "Couldn't save on this device. Previously saved marks are unchanged."; phase.value = Phase.FAILED }
+                }
+                is SyncOutcome.Biometric -> app.scope.launch {
+                    runCatching { app.college.saveBiometric(outcome.log) }.onSuccess {
+                        val log = outcome.log
+                        result.value = listOf(log.note ?: "Biometric: ${log.rows.size} entries")
+                        status.value = if (log.note == null) "Saved Biometric Info." else "Biometric Info checked."
+                        phase.value = if (log.note == null) Phase.DONE else Phase.FAILED
+                    }.onFailure { status.value = "Couldn't save on this device."; phase.value = Phase.FAILED }
+                }
                 is SyncOutcome.Success -> app.scope.launch {
                     val before = runCatching { app.college.snapshots.first() }.getOrNull()
                     runCatching { app.college.save(outcome.import) }.onSuccess {
@@ -113,5 +134,5 @@ class CollegeConnectActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    companion object { const val SEMESTER = "semester"; const val FULL = "full"; private const val TAG = "PersonalHubSync" }
+    companion object { const val SEMESTER = "semester"; const val FULL = "full"; const val MODE = "mode"; private const val TAG = "PersonalHubSync" }
 }

@@ -37,6 +37,10 @@ internal data class ResultComponentRow(val semesterId: String, val coursePositio
     val weightage: Double?, val scored: Double?, val weighted: Double?, val status: String?)
 @Entity(tableName = "result_ranges", primaryKeys = ["semesterId", "coursePosition", "grade"])
 internal data class ResultRangeRow(val semesterId: String, val coursePosition: Int, val grade: String, val range: String, val position: Int)
+/** When a semester's marks were last downloaded (main sync or marks-only sync). */
+@Entity(tableName = "marks_sync") internal data class MarksSyncRow(@PrimaryKey val semesterId: String, val syncedAt: Long)
+/** Biometric Info table as published: headers and rows as JSON arrays of text. */
+@Entity(tableName = "biometric") internal data class BiometricRow(@PrimaryKey val id: Int = 1, val headers: String, val rows: String, val syncedAt: Long, val note: String?)
 /** Last attempt outcome per dataset; [lastSuccessAt] is the age of the rows currently shown. */
 @Entity(tableName = "dataset_status") internal data class StatusRow(@PrimaryKey val dataset: String, val state: String, val rows: Int, val detail: String, val attemptedAt: Long, val lastSuccessAt: Long?)
 
@@ -58,6 +62,13 @@ internal data class ResultRangeRow(val semesterId: String, val coursePosition: I
     @Insert suspend fun attendance(rows: List<AttendanceRow>)
     @Query("SELECT * FROM marks WHERE semesterId = :s ORDER BY position") suspend fun marks(s: String): List<MarkRow>
     @Query("DELETE FROM marks WHERE semesterId = :s") suspend fun clearMarks(s: String)
+    @Query("SELECT * FROM marks ORDER BY semesterId, position") suspend fun allMarks(): List<MarkRow>
+    @Query("SELECT * FROM marks_sync") suspend fun marksSync(): List<MarksSyncRow>
+    @Upsert suspend fun marksSync(row: MarksSyncRow)
+    @Query("DELETE FROM marks_sync") suspend fun clearMarksSync()
+    @Query("SELECT * FROM biometric WHERE id = 1") suspend fun biometric(): BiometricRow?
+    @Upsert suspend fun biometric(row: BiometricRow)
+    @Query("DELETE FROM biometric") suspend fun clearBiometric()
     @Insert suspend fun marks(rows: List<MarkRow>)
     @Query("SELECT * FROM grades ORDER BY position") suspend fun grades(): List<GradeRow>
     @Query("DELETE FROM grades") suspend fun clearGrades()
@@ -96,7 +107,7 @@ internal data class ResultRangeRow(val semesterId: String, val coursePosition: I
     @Query("DELETE FROM marks") suspend fun clearAllMarks()
 }
 
-@Database(entities = [MetaRow::class, SemesterRow::class, CourseRow::class, MeetingRow::class, AttendanceRow::class, MarkRow::class, GradeRow::class, SummaryRow::class, StatusRow::class, ExamRow::class, CalendarRow::class, ResultCourseRow::class, ResultComponentRow::class, ResultRangeRow::class], version = 4, exportSchema = true)
+@Database(entities = [MetaRow::class, SemesterRow::class, CourseRow::class, MeetingRow::class, AttendanceRow::class, MarkRow::class, GradeRow::class, SummaryRow::class, StatusRow::class, ExamRow::class, CalendarRow::class, ResultCourseRow::class, ResultComponentRow::class, ResultRangeRow::class, MarksSyncRow::class, BiometricRow::class], version = 5, exportSchema = true)
 internal abstract class CollegeDatabase : RoomDatabase() {
     abstract fun dao(): CollegeDao
     companion object {
@@ -118,6 +129,13 @@ internal abstract class CollegeDatabase : RoomDatabase() {
         /** Additive: the semester GPA as printed by the portal (stored on each result row of that semester). */
         val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) { db.execSQL("ALTER TABLE `result_courses` ADD COLUMN `semesterGpa` REAL") }
+        }
+        /** Additive: per-semester marks sync times (marks-only sync) and the Biometric Info log. */
+        val MIGRATION_4_5 = object : androidx.room.migration.Migration(4, 5) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `marks_sync` (`semesterId` TEXT NOT NULL, `syncedAt` INTEGER NOT NULL, PRIMARY KEY(`semesterId`))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `biometric` (`id` INTEGER NOT NULL, `headers` TEXT NOT NULL, `rows` TEXT NOT NULL, `syncedAt` INTEGER NOT NULL, `note` TEXT, PRIMARY KEY(`id`))")
+            }
         }
     }
 }
@@ -141,8 +159,28 @@ class RoomCollegeRepository private constructor(private val db: CollegeDatabase)
                 dao.exams(s).map { ExamSlot(it.examType, it.courseCode, it.courseTitle, it.courseType, it.date?.let(java.time.LocalDate::parse), it.session, it.reportingTime, it.examTime, it.venue, it.seatLocation, it.seatNumber) },
                 dao.calendar(s).mapNotNull { r -> runCatching { CalendarDay(java.time.LocalDate.parse(r.date), r.label, CalendarKind.valueOf(r.kind)) }.getOrNull() },
                 results(),
+                dao.allMarks().groupBy { it.semesterId }.mapValues { (_, rows) -> rows.map { MarkComponent(it.courseCode, it.courseType, it.title, it.maxMark, it.weightage, it.scored, it.weighted, it.status) } },
+                dao.marksSync().associate { it.semesterId to Instant.ofEpochMilli(it.syncedAt) },
+                dao.biometric()?.let { b -> runCatching { BiometricLog(strings(org.json.JSONArray(b.headers)), org.json.JSONArray(b.rows).let { a -> (0 until a.length()).map { strings(a.getJSONArray(it)) } }, Instant.ofEpochMilli(b.syncedAt), b.note) }.getOrNull() },
             )
         }
+    }
+
+    private fun strings(a: org.json.JSONArray) = (0 until a.length()).map { a.optString(it) }
+
+    override suspend fun saveMarks(semester: Semester, marks: List<MarkComponent>, at: Instant) = db.withTransaction {
+        val s = semester.id
+        dao.clearMarks(s); dao.marks(marks.mapIndexed { i, m -> MarkRow(s, i, m.courseCode, m.courseType, m.title, m.maxMark, m.weightage, m.scored, m.weighted, m.status) })
+        dao.marksSync(MarksSyncRow(s, at.toEpochMilli()))
+        // Touch meta so observers re-read the snapshot.
+        dao.meta()?.let { dao.meta(it.copy(revision = it.revision + 1)) }
+        Unit
+    }
+
+    override suspend fun saveBiometric(log: BiometricLog) = db.withTransaction {
+        dao.biometric(BiometricRow(1, org.json.JSONArray(log.headers).toString(), org.json.JSONArray(log.rows.map { org.json.JSONArray(it) }).toString(), log.syncedAt.toEpochMilli(), log.note))
+        dao.meta()?.let { dao.meta(it.copy(revision = it.revision + 1)) }
+        Unit
     }
 
     private suspend fun results(): List<SemesterResult> {
@@ -170,7 +208,10 @@ class RoomCollegeRepository private constructor(private val db: CollegeDatabase)
             dao.clearMeetings(s); dao.meetings(import.meetings.mapIndexed { i, m -> MeetingRow(s, i, m.courseCode, m.component, m.day.value, m.start.toString(), m.end.toString(), m.slot, m.venue) })
         }
         if (import.ok(Dataset.ATTENDANCE)) { dao.clearAttendance(s); dao.attendance(import.attendance.mapIndexed { i, a -> AttendanceRow(s, i, a.courseCode, a.courseTitle, a.type, a.slot, a.attended, a.total, a.portalPercent) }) }
-        if (import.ok(Dataset.MARKS)) { dao.clearMarks(s); dao.marks(import.marks.mapIndexed { i, m -> MarkRow(s, i, m.courseCode, m.courseType, m.title, m.maxMark, m.weightage, m.scored, m.weighted, m.status) }) }
+        if (import.ok(Dataset.MARKS)) {
+            dao.clearMarks(s); dao.marks(import.marks.mapIndexed { i, m -> MarkRow(s, i, m.courseCode, m.courseType, m.title, m.maxMark, m.weightage, m.scored, m.weighted, m.status) })
+            dao.marksSync(MarksSyncRow(s, now))
+        }
         if (import.ok(Dataset.GRADES)) {
             dao.clearGrades(); dao.grades(import.grades.mapIndexed { i, g -> GradeRow(i, g.courseCode, g.title, g.type, g.credits, g.grade, g.examMonth) })
             dao.clearSummary(); import.summary?.let { dao.summary(SummaryRow(1, it.creditsRegistered, it.creditsEarned, it.cgpa)) }
@@ -196,11 +237,12 @@ class RoomCollegeRepository private constructor(private val db: CollegeDatabase)
         dao.clearMeta(); dao.clearSemesters(); dao.clearAllCourses(); dao.clearAllMeetings(); dao.clearAllAttendance(); dao.clearAllMarks()
         dao.clearGrades(); dao.clearSummary(); dao.clearStatuses(); dao.clearAllExams(); dao.clearAllCalendar()
         dao.clearAllResultCourses(); dao.clearAllResultComponents(); dao.clearAllResultRanges()
+        dao.clearMarksSync(); dao.clearBiometric()
     }
 
     override fun close() = db.close()
 
     companion object {
-        fun open(context: Context, name: String = "college.db") = RoomCollegeRepository(Room.databaseBuilder(context, CollegeDatabase::class.java, name).addMigrations(CollegeDatabase.MIGRATION_1_2, CollegeDatabase.MIGRATION_2_3, CollegeDatabase.MIGRATION_3_4).build())
+        fun open(context: Context, name: String = "college.db") = RoomCollegeRepository(Room.databaseBuilder(context, CollegeDatabase::class.java, name).addMigrations(CollegeDatabase.MIGRATION_1_2, CollegeDatabase.MIGRATION_2_3, CollegeDatabase.MIGRATION_3_4, CollegeDatabase.MIGRATION_4_5).build())
     }
 }

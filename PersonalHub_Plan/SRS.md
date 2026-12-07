@@ -317,6 +317,14 @@ The app is renamed **HUB** everywhere the owner sees it (launcher label, screens
 | UPD-02 | An update SHALL be installed only if it is an APK for the same package, with a higher version code and the same signing certificate; anything else is discarded. | Unit test for version ordering and repository-only asset URLs. |
 | UPD-03 | Installation SHALL use the system PackageInstaller session API, preserving app data and granted permissions (notifications, accessibility, overlay, Google sign-in). After the owner's one-time "install unknown apps" approval, updates SHALL need no taps (Android 12+), and on Android 14+ SHALL wait until HUB is not in the foreground. | Device check: v1.1 → next version updates while HUB is closed; data and permissions remain. |
 
+## 9B. Release 1.2 additions (owner request, 7 December 2026)
+
+| ID | Requirement | Acceptance |
+|---|---|---|
+| COL-18 | Marks SHALL have its own semester selector, independent of the app's semester, and a marks-only sync that opens only Examination → Marks for the chosen semester. Each semester's marks and their sync time SHALL be stored separately; the current semester's data is unchanged by a past-semester sync. New or changed scores found by a marks-only sync SHALL go to the inbox/notification like a full sync (never on a semester's first download). | Pick last semester, tap Sync marks: only that semester's marks appear and timetable/attendance stay as they were. |
+| COL-19 | The Schedule page SHALL drop the separate Courses list. Each day-view card SHALL show slot, faculty and credits ("1 credit"/"N credits"), the course code bubble in the course's timetable colour, and a small book (theory) or computer (lab) icon instead of the Theory/Lab bubble. | Day view shows slot · faculty · credits; no Courses section. |
+| COL-20 | Attendance SHALL offer Biometric Info (Academics → Biometric Info) as a pop-up with its own short sync that opens only that page. The log is kept as the portal's table (headers and rows). If the page or a log table isn't recognised, a structure-only note SHALL be shown instead of failing silently. | Tap Biometric info → Sync biometric: entries appear in the pop-up. PENDING live check: menu path and table shape are unverified until the owner's first biometric sync. |
+
 ## 10. Completion and change control
 
 An increment is complete only when its acceptance checks pass, relevant existing features remain usable, documentation matches code, and device-only claims have actual device evidence. A skipped test stays “not run”; no agent may equate generated code or an emulator preview with verified live scraping or blocking.

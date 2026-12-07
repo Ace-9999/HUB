@@ -187,4 +187,33 @@ class VtopParserTest {
         assertEquals(LocalTime.of(13, 0), VtopParser.time("01:00 PM")); assertEquals(LocalTime.of(0, 30), VtopParser.time("12:30 AM"))
         assertEquals(LocalTime.of(12, 50), VtopParser.time("12:50")); assertEquals(LocalTime.of(19, 25), VtopParser.time("07:25"))
     }
+
+    @Test fun biometricTableKeepsHeadersDropsSerialAndBlankRows() {
+        val noise = table(listOf("Name", "Value"), listOf("Programme", "Synthetic"))
+        val log = table(listOf("Sl.No", "Date", "In Time", "Out Time", "Location"),
+            listOf("1", "01-Dec-2026", "08:01", "16:40", "Gate Z"), listOf("", "", "", "", ""), listOf("2", "02-Dec-2026", "08:10", "", "Gate Z"))
+        val b = BiometricParser.parse(listOf(noise, log), Instant.EPOCH)!!
+        assertEquals(listOf("Date", "In Time", "Out Time", "Location"), b.headers)
+        assertEquals(listOf(listOf("01-Dec-2026", "08:01", "16:40", "Gate Z"), listOf("02-Dec-2026", "08:10", "", "Gate Z")), b.rows)
+        assertNull(BiometricParser.parse(listOf(noise), Instant.EPOCH))
+    }
+    @Test fun biometricPageWithoutLogGivesNoteNotFailure() {
+        val out = VtopImport.buildBiometric("""{"phase":"done","mode":"biometric","menuPath":null,"datasets":{"biometric":{"status":204,"tables":[]}}}""", Instant.EPOCH)
+        val log = (out as SyncOutcome.Biometric).log
+        assertTrue(log.rows.isEmpty()); assertTrue(log.note!!.contains("menu"))
+    }
+    @Test fun marksOnlyPayloadKeepsTheRequestedSemester() {
+        val marks = JSONArray().put(JSONObject().put("id", "").put("rows", JSONArray()
+            .put(JSONArray(listOf("Sl.No", "Mark Title", "Max. Mark", "Weightage %", "Status", "Scored Mark", "Weightage Mark")))
+            .put(JSONArray(listOf("1", "CAT1", "50", "15", "Present", "40", "12"))))
+            .put("context", JSONArray(listOf("1", "CH001", "ZZZ1001L", "Synthetic Systems", "Embedded Theory", "Faculty", "A1"))))
+        val payload = JSONObject().put("phase", "done").put("mode", "marks").put("semester", "S0")
+            .put("semesters", JSONArray().put(JSONArray(listOf("S1", "Fall 2026-27"))).put(JSONArray(listOf("S0", "Winter 2025-26"))))
+            .put("datasets", JSONObject().put("marks", JSONObject().put("status", 200).put("tables", marks))).toString()
+        val out = VtopImport.buildMarks(payload, "S0")
+        out as SyncOutcome.Marks
+        assertEquals("Winter 2025-26", out.semester.name); assertEquals(listOf("ZZZ1001L" to 40.0), out.marks.map { it.courseCode to it.scored })
+        val unavailable = VtopImport.buildMarks("""{"phase":"error","reason":"semester_unavailable"}""", "S0")
+        assertTrue((unavailable as SyncOutcome.Failure).reason.contains("isn't offered"))
+    }
 }

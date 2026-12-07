@@ -22,6 +22,14 @@ class NewMarksTest {
             CalendarDay(d, "Holiday - X", CalendarKind.HOLIDAY)))
         assertEquals(listOf("Instructional Day - General Semester", "Holiday - X"), s.relevantCalendarOn(d).map { it.label })
     }
+    @Test fun marksOnlySyncComparesWithThatSemestersSavedMarks() {
+        val past = Semester("S0", "Winter")
+        val s = before.copy(marksBySemester = mapOf("S0" to listOf(mark("CAT1", 30.0), mark("FAT", null)), "S1" to before.marks))
+        assertEquals(listOf("FAT"), newMarks(s, "S0", listOf(mark("CAT1", 30.0), mark("FAT", 70.0))).map { it.title })
+        assertTrue(newMarks(before, "S9", listOf(mark("FAT", 70.0))).isEmpty()) // first download of a semester
+        assertEquals(listOf("CAT2"), newMarks(before, "S1", listOf(mark("CAT1", 40.0), mark("CAT2", 35.0))).map { it.title }) // current falls back to marks
+        assertEquals(past.id, s.marksBySemester.keys.first())
+    }
     @Test fun firstSyncOrSemesterChangeNeverFloods() {
         assertTrue(newMarks(CollegeSnapshot(), after(mark("CAT1", 40.0))).isEmpty())
         assertTrue(newMarks(before, after(mark("CAT2", 35.0), semester = Semester("S2", "Winter"))).isEmpty())

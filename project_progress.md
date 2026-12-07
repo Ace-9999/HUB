@@ -63,6 +63,16 @@ Implementation is being handed off at the owner's request. Read
 
 ## Changes and evidence
 
+v1.2 work (7 Dec 2026, SRS §9B, not yet released): COL-18 Marks semester selector + marks-only sync (`VtopScripts.marks`,
+`VtopImport.buildMarks`, `CollegeRepository.saveMarks`, per-semester `marks_sync` times, `newMarks(before, semesterId, …)`
+inbox alerts); COL-19 Schedule day cards show slot · faculty · credits, timetable-coloured code bubble and book/computer icon,
+Courses list removed; COL-20 Biometric Info pop-up in Attendance with its own sync (`VtopScripts.biometric` discovers the
+menu path from the signed-in page, submits a date form if one is shown; `BiometricParser`; `biometric` table). College DB
+v5 (additive `marks_sync`, `biometric`; MIGRATION_4_5). Backups carry other semesters' marks and the biometric log
+(optional fields; older backups still restore). Regression: 185 JVM tests, assembleDemoDebug/ConnectedDebug, lintDemoDebug,
+emulator ShellTest + CollegePersistenceTest (incl. 4→5 migration) passed. PENDING owner checks: live Biometric Info
+(endpoint/table unverified), marks-only sync on a past semester, schedule card layout on the phone.
+
 v1.1 (14 Nov 2026, SRS §9A): app renamed HUB (application ID `dev.personalhub` and signing key unchanged so data and
 permissions survive updates). NAV-01/02 scroll-to-top and tab reselect; GYM-13..16 compact history + pop-up, edit finished
 workouts, last-7-days body map, lift PRs with 🥇 (`liftPrs`); COL-14 exam seat number/R1C4 bubbles; COL-15 portal GPA

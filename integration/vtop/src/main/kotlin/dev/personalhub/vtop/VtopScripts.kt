@@ -187,6 +187,91 @@ internal object VtopScripts {
       return 'started';
     })()"""
 
+    /**
+     * Marks-only sync for one semester (Examination -> Marks). Much faster than a full sync: one menu read plus one request,
+     * so a past semester's marks can be fetched the moment they are published.
+     */
+    fun marks(semesterId: String): String = """
+    (() => {
+      window.__phSync = { phase: 'running', step: 'marks' };
+      $COMMON
+      (async () => {
+        try {
+          const token = csrf(), id = uid();
+          if (!token || !id) { window.__phSync = { phase: 'error', reason: 'not_signed_in' }; return; }
+          const menu = await post('examinations/StudentMarkView', { verifyMenu: 'true', nocache: String(Date.now()), _csrf: token, authorizedID: id });
+          if (menu.login) { window.__phSync = { phase: 'error', reason: 'session_expired' }; return; }
+          const sel = menu.doc.getElementById('semesterSubId') || menu.doc.querySelector('select[name=semesterSubId]');
+          const semesters = sel ? Array.from(sel.options).slice(0, 80).map(o => [o.value, clean(o.textContent)]).filter(o => o[0]) : [];
+          const chosen = ${JSONObject.quote(semesterId)};
+          if (semesters.length && !semesters.some(o => o[0] === chosen)) { window.__phSync = { phase: 'error', reason: 'semester_unavailable', semesters }; return; }
+          const r = await postMultipart('examinations/doStudentMarkView', { authorizedID: id, semesterSubId: chosen, _csrf: token });
+          window.__phSync = { phase: 'done', mode: 'marks', semester: chosen, semesters,
+            datasets: { marks: r.login ? { status: r.status, error: 'session_expired' } : { status: r.status, tables: tables(r.doc) } } };
+        } catch (e) { window.__phSync = { phase: 'error', reason: 'script_failed' }; }
+      })();
+      return 'started';
+    })()"""
+
+    /**
+     * Academics -> Biometric Info. The menu path is discovered from the signed-in page's own menu (link text "Biometric"),
+     * with known paths as fallback. If the page is a form (date fields) it is submitted for the last [days] days.
+     * Only bounded table text is returned, plus a structure-only shape for diagnosis.
+     */
+    fun biometric(days: Int = 30): String = """
+    (() => {
+      window.__phSync = { phase: 'running', step: 'biometric' };
+      $COMMON
+      (async () => {
+        try {
+          const token = csrf(), id = uid();
+          if (!token || !id) { window.__phSync = { phase: 'error', reason: 'not_signed_in' }; return; }
+          const base = { _csrf: token, authorizedID: id };
+          const linkPath = el => {
+            const raw = el.getAttribute('data-url') || el.getAttribute('data-href') || el.getAttribute('href') || el.getAttribute('onclick') || '';
+            const m = raw.match(/([A-Za-z]+\/[A-Za-z\/]*[A-Za-z])/);
+            return m && !/^https?/.test(m[1]) && !/javascript/i.test(m[1]) ? m[1] : null;
+          };
+          const found = Array.from(document.querySelectorAll('a,button,[data-url]')).filter(e => /biometric/i.test(e.textContent || '') || /biometric/i.test(e.getAttribute('data-url') || ''))
+            .map(linkPath).filter(Boolean);
+          const candidates = Array.from(new Set(found.concat(['academics/common/BiometricInfo', 'academics/BiometricInfo', 'academics/common/Biometric']))).slice(0, 6);
+          const pad = n => String(n).padStart(2, '0');
+          const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+          const fmt = (d, style) => style === 'iso' ? d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
+            : style === 'slash' ? pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear()
+            : pad(d.getDate()) + '-' + MON[d.getMonth()] + '-' + d.getFullYear();
+          const shapes = []; let best = null; let menuPath = null;
+          const useful = r => r.status === 200 && Array.from(r.doc.querySelectorAll('table')).some(t => t.rows.length > 1);
+          for (const path of candidates) {
+            const menu = await post(path, Object.assign({ verifyMenu: 'true', nocache: String(Date.now()) }, base));
+            if (menu.login) { window.__phSync = { phase: 'error', reason: 'session_expired' }; return; }
+            shapes.push(Object.assign({ path, found: found.includes(path) }, shape(menu, null)));
+            if (menu.status !== 200 || menu.raw.length < 200) continue;
+            menuPath = path;
+            if (useful(menu)) { best = menu; break; }
+            // A form page: submit it (own action, else an endpoint named in its script) with a date range.
+            const form = menu.doc.querySelector('form');
+            const action = (form && form.getAttribute('action')) || ((menu.raw.match(/["']([A-Za-z\/]*[Bb]io[A-Za-z\/]*)["']/) || [])[1]) || null;
+            const inputs = Array.from(menu.doc.querySelectorAll('input,select')).map(i => [i.name || i.id, i.type || '', i.value || '']).filter(x => x[0]);
+            const now = new Date(), from = new Date(now.getTime() - ${days} * 86400000);
+            const style = inputs.some(x => x[1] === 'date') ? 'iso' : 'mon';
+            const fields = Object.assign({ x: new Date().toUTCString() }, base);
+            inputs.forEach(([n, t, v]) => { if (!(n in fields)) fields[n] = /from|start/i.test(n) ? fmt(from, style) : /to|end/i.test(n) ? fmt(now, style) : /date/i.test(n) ? fmt(now, style) : v; });
+            if (action) {
+              const p = action.replace(/^\/?vtop\//, '').replace(/^\//, '');
+              let r = await post(p, fields);
+              if (!useful(r)) r = await postMultipart(p, fields);
+              shapes.push(Object.assign({ path: p, submitted: true }, shape(r, null)));
+              if (useful(r)) { best = r; break; }
+            }
+          }
+          window.__phSync = { phase: 'done', mode: 'biometric', menuPath, shapes,
+            datasets: { biometric: best ? { status: best.status, tables: tables(best.doc) } : { status: 204, tables: [] } } };
+        } catch (e) { window.__phSync = { phase: 'error', reason: 'script_failed' }; }
+      })();
+      return 'started';
+    })()"""
+
     /** Decodes an evaluateJavascript string result (a JSON-encoded string) to its payload. */
     fun unquote(encoded: String?): String? = runCatching { JSONTokener(encoded ?: return null).nextValue() as? String }.getOrNull()
 

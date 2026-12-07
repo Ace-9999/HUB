@@ -81,6 +81,16 @@ object CollegeNotices {
         app.inbox.add(title, lines.joinToString("\n"), "marks")
         if (app.settings.notifyMarks.first()) Reminders.notify(app, 7201, title, lines.joinToString("; "), Channels.MARKS, "marks")
     }
+    /** Marks-only sync: same inbox/notification as a full sync, for whichever semester was downloaded. */
+    suspend fun afterMarksSync(app: PersonalHubApplication, before: CollegeSnapshot, semester: dev.personalhub.college.api.Semester, marks: List<dev.personalhub.college.api.MarkComponent>) {
+        val fresh = newMarks(before, semester.id, marks)
+        if (fresh.isEmpty()) return
+        val titles = before.courses.associate { it.code to it.title } + before.results.flatMap { r -> r.courses.map { it.code to it.title } }
+        val lines = fresh.map { m -> "${titles[m.courseCode] ?: m.courseCode} · ${m.title}: ${trim(m.scored!!)}${m.maxMark?.let { "/${trim(it)}" } ?: ""}" }
+        val title = (if (fresh.size == 1) "New marks" else "${fresh.size} new marks") + if (semester.id != before.semester?.id) " · ${semester.name}" else ""
+        app.inbox.add(title, lines.joinToString("\n"), "marks")
+        if (app.settings.notifyMarks.first()) Reminders.notify(app, 7202, title, lines.joinToString("; "), Channels.MARKS, "marks")
+    }
     private fun trim(v: Double) = if (v % 1.0 == 0.0) v.toLong().toString() else "%.1f".format(v)
 
     /** Schedules the single next class alert (replacing any previous one), or cancels when off/no timetable. */

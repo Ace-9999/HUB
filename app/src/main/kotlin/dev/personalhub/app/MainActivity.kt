@@ -128,6 +128,10 @@ private val tabs = listOf("today", "college", "training", "focus")
         val full = force || semester == null || semester != snap.semester?.id || snap.calendar.isEmpty() || snap.results.isEmpty()
         context.startActivity(Intent(context, CollegeConnectActivity::class.java).putExtra(CollegeConnectActivity.FULL, full).apply { semester?.let { putExtra(CollegeConnectActivity.SEMESTER, it) } })
     }
+    // Short syncs: marks for one semester, or Biometric Info only.
+    val partial: (dev.personalhub.feature.college.PartialSync, String?) -> Unit = { kind, semester ->
+        context.startActivity(Intent(context, CollegeConnectActivity::class.java).putExtra(CollegeConnectActivity.MODE, kind.name).apply { semester?.let { putExtra(CollegeConnectActivity.SEMESTER, it) } })
+    }
     val selected = tabs[pager.currentPage]
     val googleControls = remember {
         GoogleTasksControls(app.googleTasks.state, app.settings.googleTasks,
@@ -186,7 +190,7 @@ private val tabs = listOf("today", "college", "training", "focus")
                             "college" -> AnimatedContent(collegePage, transitionSpec = { subPageTransition(initialState == CollegePage.OVERVIEW) }, label = "college") { page ->
                                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                                     if (page == CollegePage.OVERVIEW) Header(app, "College", college.state.collectAsStateWithLifecycle().value.snapshot.semester?.name ?: "VTOP · Chennai", openInbox) { settings = true }
-                                    CollegeContent(college, page, { collegePage = it }, connect)
+                                    CollegeContent(college, page, { collegePage = it }, connect, partial)
                                 }
                             }
                             "training" -> {

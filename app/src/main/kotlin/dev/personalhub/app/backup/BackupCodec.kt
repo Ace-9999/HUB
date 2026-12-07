@@ -101,6 +101,11 @@ object BackupCodec {
             .put("courses", arr(r.courses) { g -> JSONObject().put("code", g.code).put("title", g.title).opt("type", g.type).opt("credits", g.credits).opt("gradingType", g.gradingType)
                 .opt("grandTotal", g.grandTotal).opt("grade", g.grade).put("components", arr(g.components, ::mark))
                 .put("ranges", arr(g.ranges) { x -> JSONObject().put("grade", x.grade).put("range", x.range) }) }) })
+        // Other semesters' marks (marks-only sync) and Biometric Info; optional so older backups still restore.
+        .put("marksBySemester", arr(c.marksBySemester.entries.filter { it.key != c.semester?.id }.toList()) { (id, rows) ->
+            JSONObject().put("semester", id).opt("syncedAt", c.marksSyncedAt[id]?.toString()).put("marks", arr(rows, ::mark)) })
+        .opt("biometric", c.biometric?.let { b -> JSONObject().put("headers", JSONArray(b.headers)).put("rows", JSONArray(b.rows.map { JSONArray(it) }))
+            .put("syncedAt", b.syncedAt.toString()).opt("note", b.note) })
     private fun mark(m: MarkComponent) = JSONObject().put("courseCode", m.courseCode).opt("courseType", m.courseType).put("title", m.title).opt("maxMark", m.maxMark)
         .opt("weightage", m.weightage).opt("scored", m.scored).opt("weighted", m.weighted).opt("status", m.status)
 
@@ -214,5 +219,9 @@ object BackupCodec {
         objs(o.getJSONArray("results")).map { r -> r.getJSONObject("semester").let { s -> SemesterResult(Semester(s.getString("id"), s.getString("name")),
             objs(r.getJSONArray("courses")).map { g -> GradedCourse(g.getString("code"), g.getString("title"), g.s("type"), g.d("credits"), g.s("gradingType"), g.d("grandTotal"), g.s("grade"),
                 objs(g.getJSONArray("components")).map(::mk), objs(g.getJSONArray("ranges")).map { x -> GradeRange(x.getString("grade"), x.getString("range")) }) }, r.d("portalGpa")) } },
+        o.optJSONArray("marksBySemester")?.let { objs(it) }.orEmpty().associate { m -> m.getString("semester") to objs(m.getJSONArray("marks")).map(::mk) },
+        o.optJSONArray("marksBySemester")?.let { objs(it) }.orEmpty().mapNotNull { m -> m.s("syncedAt")?.let { m.getString("semester") to inst(it) } }.toMap(),
+        o.optJSONObject("biometric")?.let { b -> BiometricLog(b.getJSONArray("headers").let { a -> (0 until a.length()).map { a.getString(it) } },
+            b.getJSONArray("rows").let { a -> (0 until a.length()).map { i -> a.getJSONArray(i).let { r -> (0 until r.length()).map { r.getString(it) } } } }, inst(b.getString("syncedAt")), b.s("note")) },
     )
 }

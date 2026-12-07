@@ -33,6 +33,9 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle as NameStyle
 import java.util.Locale
 
+/** Short portal syncs that read one page only. */
+enum class PartialSync { MARKS, BIOMETRIC }
+
 enum class CollegePage(val title: String) { OVERVIEW("College"), TIMETABLE("Schedule"), ATTENDANCE("Attendance"), CALENDAR("Calendar"), MARKS("Marks"), CGPA("CGPA"), EXAMS("Exams"), HISTORY("Grade History") }
 
 private val timeFmt = DateTimeFormatter.ofPattern("h:mm a")
@@ -44,7 +47,8 @@ private val palette @Composable get() = listOf(Hub.colors.lime, Hub.colors.mint,
 }
 
 /** College destination body. [onConnect] opens the owner-operated portal sync (optional semester). */
-@Composable fun CollegeContent(vm: CollegeViewModel, page: CollegePage, onPage: (CollegePage) -> Unit, onConnect: (String?, Boolean) -> Unit) {
+@Composable fun CollegeContent(vm: CollegeViewModel, page: CollegePage, onPage: (CollegePage) -> Unit, onConnect: (String?, Boolean) -> Unit,
+    onPartial: (PartialSync, String?) -> Unit = { _, _ -> }) {
     val ui by vm.state.collectAsStateWithLifecycle()
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         if (page != CollegePage.OVERVIEW) ScreenTitle(page.title, onBack = { onPage(CollegePage.OVERVIEW) }, back = HubIcons.Back,
@@ -54,9 +58,9 @@ private val palette @Composable get() = listOf(Hub.colors.lime, Hub.colors.mint,
         when (page) {
             CollegePage.OVERVIEW -> Overview(vm, ui, onPage, onConnect)
             CollegePage.TIMETABLE -> Timetable(ui.snapshot)
-            CollegePage.ATTENDANCE -> Attendance(vm, ui)
+            CollegePage.ATTENDANCE -> Attendance(vm, ui) { onPartial(PartialSync.BIOMETRIC, null) }
             CollegePage.CALENDAR -> AcademicCalendar(ui.snapshot, vm)
-            CollegePage.MARKS -> Marks(ui.snapshot)
+            CollegePage.MARKS -> Marks(ui.snapshot, vm) { onPartial(PartialSync.MARKS, it) }
             CollegePage.EXAMS -> Exams(ui.snapshot, vm)
             CollegePage.HISTORY -> GradeHistory(ui.snapshot)
             CollegePage.CGPA -> Cgpa(vm, ui)
@@ -175,7 +179,7 @@ object SessionHooks { var clear: () -> Unit = {} }
 private val weekDays = listOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY, DayOfWeek.SATURDAY)
 
 @Composable private fun Timetable(s: CollegeSnapshot) {
-    if (s.meetings.isEmpty()) { EmptyState("No timetable", "The last sync found no timetable grid for this semester."); CourseList(s); return }
+    if (s.meetings.isEmpty()) { EmptyState("No timetable", "The last sync found no timetable grid for this semester."); return }
     val days = weekDays.filter { d -> d != DayOfWeek.SATURDAY || s.meetingsOn(d).isNotEmpty() }
     val first = s.meetings.minOf { it.start }.hour
     val last = (s.meetings.maxOf { it.end }.let { if (it.minute > 0) it.hour + 1 else it.hour }).coerceAtLeast(first + 1)
@@ -234,7 +238,6 @@ private val weekDays = listOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WED
     val list = s.meetingsOn(days[dayIndex.coerceIn(0, days.lastIndex)])
     if (list.isEmpty()) EmptyState("Free day", "No classes in the weekly timetable.")
     list.forEach { m -> MeetingRow(s, m) }
-    CourseList(s)
 }
 
 @Composable private fun MeetingRow(s: CollegeSnapshot, m: ClassMeeting) {
@@ -247,38 +250,41 @@ private val weekDays = listOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WED
             }
             Box(Modifier.width(6.dp).height(44.dp).clip(RoundedCornerShape(3.dp)).background(courseColor(s, m.courseCode)).border(1.dp, Hub.colors.outline, RoundedCornerShape(3.dp)))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(course?.title ?: m.courseCode, style = MaterialTheme.typography.titleMedium, color = Hub.colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Pill(m.courseCode, Hub.colors.cyan); Pill(componentLabel(m.component), Hub.colors.mint)
+                Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(course?.title ?: m.courseCode, style = MaterialTheme.typography.titleMedium, color = Hub.colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    // Book = theory, computer = lab (replaces the "Theory"/"Lab" bubble).
+                    val lab = componentOf(m.component) == "LAB"
+                    Icon(if (lab) HubIcons.Computer else HubIcons.Book, componentLabel(m.component), tint = Hub.colors.ink, modifier = Modifier.padding(top = 2.dp).size(18.dp))
                 }
-                m.venue?.let { Pill(it, Hub.colors.apricot) }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Pill(m.courseCode, courseColor(s, m.courseCode), small = true)
+                    m.venue?.let { Pill(it, Hub.colors.surface, small = true) }
+                }
+                listOfNotNull((course?.slot ?: m.slot).takeIf { it.isNotBlank() }?.let { "Slot $it" }, course?.faculty?.takeIf { it.isNotBlank() },
+                    course?.credits?.let { "${trim(it)} ${if (it == 1.0) "credit" else "credits"}" }).takeIf { it.isNotEmpty() }?.let {
+                    Text(it.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Hub.colors.inkSoft)
+                }
             }
         }
     }
 }
-
-@Composable private fun CourseList(s: CollegeSnapshot) {
-    if (s.courses.isEmpty()) return
-    SectionHeader("Courses · ${s.courses.size}")
-    s.courses.forEach { c ->
-        HubPanel(padding = 14.dp) {
-            Text(c.title, style = MaterialTheme.typography.titleLarge, color = Hub.colors.ink)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScrollRow()) {
-                Pill(c.code, Hub.colors.cyan); if (c.type.isNotBlank()) Pill(componentLabel(c.type), Hub.colors.mint)
-                c.credits?.let { Pill("${trim(it)} Credits", Hub.colors.apricot) }
-            }
-            listOfNotNull(c.slot?.let { "Slot $it" }, c.venue, c.faculty).takeIf { it.isNotEmpty() }?.let {
-                Text(it.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Hub.colors.inkSoft)
-            }
-        }
-    }
-}
-
-@Composable private fun Modifier.horizontalScrollRow() = this.horizontalScroll(rememberScrollState())
 
 // ---------------------------------------------------------------- Attendance
-@Composable private fun Attendance(vm: CollegeViewModel, ui: CollegeUi) {
+@Composable private fun Attendance(vm: CollegeViewModel, ui: CollegeUi, onBiometricSync: () -> Unit) {
     val s = ui.snapshot
+    var bio by rememberSaveable { mutableStateOf(false) }
+    HubSurface(Modifier.fillMaxWidth(), color = Hub.colors.lavender, shadow = 3.dp, onClick = { bio = true }, onClickLabel = "Open biometric info") {
+        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(HubIcons.Fingerprint, null, tint = Hub.colors.onAccent, modifier = Modifier.size(26.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Biometric info", style = MaterialTheme.typography.titleMedium, color = Hub.colors.onAccent)
+                Text(s.biometric?.let { b -> if (b.rows.isEmpty()) "Not found yet" else "${b.rows.size} entries · synced ${b.syncedAt.atZone(vm.time.zone).format(syncFmt)}" } ?: "Tap to view or sync",
+                    style = MaterialTheme.typography.bodySmall, color = Hub.colors.onAccent)
+            }
+            Icon(HubIcons.Arrow, null, tint = Hub.colors.onAccent, modifier = Modifier.size(20.dp))
+        }
+    }
+    if (bio) BiometricDialog(s.biometric, vm, onBiometricSync) { bio = false }
     Text("TARGET", style = MaterialTheme.typography.labelLarge, color = Hub.colors.ink)
     val targets = listOf(75, 80, 85, 90)
     ChoiceCells(targets.map { "$it%" }, targets.indexOf(ui.target).takeIf { it >= 0 }, { vm.setTarget(targets[it]) }, description = "Attendance target")
@@ -309,6 +315,44 @@ private val weekDays = listOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WED
         }
     }
     Text("Percentages here are floor(attended ÷ total); the portal may round differently and its value is shown as “portal”.", style = MaterialTheme.typography.bodySmall, color = Hub.colors.inkSoft)
+}
+
+/** Academics -> Biometric Info as a pop-up table with its own short sync. */
+@Composable private fun BiometricDialog(log: BiometricLog?, vm: CollegeViewModel, onSync: () -> Unit, onClose: () -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
+        HubPanel(padding = 18.dp) {
+            Column(Modifier.heightIn(max = 620.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(HubIcons.Fingerprint, null, tint = Hub.colors.ink, modifier = Modifier.size(24.dp))
+                    Text("Biometric info", style = MaterialTheme.typography.titleLarge, color = Hub.colors.ink, modifier = Modifier.weight(1f))
+                }
+                Text(log?.let { "Synced ${it.syncedAt.atZone(vm.time.zone).format(syncFmt)} · from VTOP Academics → Biometric Info" } ?: "Not synced yet. The sync opens only Biometric Info, so it's quick.",
+                    style = MaterialTheme.typography.bodySmall, color = Hub.colors.inkSoft)
+                when {
+                    log == null -> {}
+                    log.rows.isEmpty() -> Text(log.note ?: "No biometric entries were found.", style = MaterialTheme.typography.bodyMedium, color = Hub.colors.ink)
+                    else -> Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        log.rows.forEach { row ->
+                            HubSurface(Modifier.fillMaxWidth(), shadow = 2.dp) {
+                                Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    // First column (usually the date) as the heading, the rest as label: value lines.
+                                    Text(row.firstOrNull().orEmpty().ifBlank { "—" }, style = MaterialTheme.typography.titleSmall, color = Hub.colors.ink)
+                                    row.drop(1).forEachIndexed { i, v -> if (v.isNotBlank()) Row {
+                                        Text(log.headers.getOrNull(i + 1).orEmpty(), style = MaterialTheme.typography.labelMedium, color = Hub.colors.inkSoft, modifier = Modifier.weight(1f))
+                                        Text(v, style = MaterialTheme.typography.bodyMedium, color = Hub.colors.ink, textAlign = TextAlign.End, modifier = Modifier.weight(1.4f))
+                                    } }
+                                }
+                            }
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HubButton("Sync biometric", { onClose(); onSync() }, Modifier.weight(1f), icon = HubIcons.Sync, compact = true)
+                    HubButton("Close", onClose, tone = ButtonTone.Plain, compact = true)
+                }
+            }
+        }
+    }
 }
 
 @Composable private fun staleNote(s: CollegeSnapshot, d: Dataset) {
@@ -444,14 +488,33 @@ private val examDateFmt = DateTimeFormatter.ofPattern("EEE d MMM")
 }
 
 // ---------------------------------------------------------------- Marks
-@Composable private fun Marks(s: CollegeSnapshot) {
-    staleNote(s, Dataset.MARKS)
-    if (s.marks.isEmpty()) { EmptyState("No marks yet", "No assessment rows were found for this semester."); return }
-    s.marks.groupBy { it.courseCode to it.courseType }.forEach { (key, rows) ->
-        val course = s.course(key.first, key.second)
+@Composable private fun Marks(s: CollegeSnapshot, vm: CollegeViewModel, onSyncMarks: (String) -> Unit) {
+    // Own semester choice, independent of the app's semester: e.g. check last semester's marks the moment they are out.
+    var semId by rememberSaveable { mutableStateOf(s.semester?.id) }
+    val sems = s.semesters.ifEmpty { listOfNotNull(s.semester) }
+    val current = semId == null || semId == s.semester?.id
+    if (sems.size > 1) PillTabs(sems.map { shortSemester(it.name) }, sems.indexOfFirst { it.id == (semId ?: s.semester?.id) }.coerceAtLeast(0),
+        { semId = sems[it].id }, color = Hub.colors.cyan)
+    val chosen = sems.firstOrNull { it.id == semId } ?: s.semester
+    HubSurface(Modifier.fillMaxWidth(), shadow = 3.dp) {
+        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(chosen?.name ?: "Semester", style = MaterialTheme.typography.titleSmall, color = Hub.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(s.marksSyncedAt[chosen?.id]?.let { "Marks synced ${it.atZone(vm.time.zone).format(syncFmt)}" } ?: "Marks not downloaded yet",
+                    style = MaterialTheme.typography.bodySmall, color = Hub.colors.inkSoft)
+            }
+            HubButton("Sync marks", { chosen?.let { onSyncMarks(it.id) } }, icon = HubIcons.Sync, compact = true)
+        }
+    }
+    if (current) staleNote(s, Dataset.MARKS)
+    val marks = s.marksFor(chosen?.id)
+    if (marks.isEmpty()) { EmptyState("No marks yet", if (current) "No assessment rows were found for this semester." else "Tap Sync marks to download this semester's marks — it only opens the Marks page."); return }
+    val titles = s.results.firstOrNull { it.semester.id == chosen?.id }?.courses?.associate { it.code to it.title }.orEmpty()
+    marks.groupBy { it.courseCode to it.courseType }.forEach { (key, rows) ->
+        val course = if (current) s.course(key.first, key.second) else null
         val known = rows.filter { it.weighted != null }
         HubPanel {
-            Text(course?.title ?: key.first, style = MaterialTheme.typography.titleLarge, color = Hub.colors.ink)
+            Text(course?.title ?: titles[key.first] ?: key.first, style = MaterialTheme.typography.titleLarge, color = Hub.colors.ink)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Pill(key.first, Hub.colors.cyan); key.second?.let { Pill(componentLabel(it), Hub.colors.mint) }
                 Pill("${trim(known.sumOf { it.weighted!! })} / ${trim(known.sumOf { it.weightage ?: 0.0 })}", Hub.colors.lime)

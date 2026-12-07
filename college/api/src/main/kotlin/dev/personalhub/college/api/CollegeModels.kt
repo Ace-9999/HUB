@@ -61,6 +61,12 @@ data class SemesterResult(val semester: Semester, val courses: List<GradedCourse
     val credits: Double get() = courses.sumOf { it.credits ?: 0.0 }
 }
 
+/**
+ * Academics -> Biometric Info, kept as the portal's own table (headers + text rows) because its columns vary.
+ * [note] is a short structure-only explanation when no table was recognised (never portal text).
+ */
+data class BiometricLog(val headers: List<String>, val rows: List<List<String>>, val syncedAt: Instant, val note: String? = null)
+
 data class CgpaSummary(val creditsRegistered: Double?, val creditsEarned: Double?, val cgpa: Double?)
 
 enum class Dataset(val label: String) { TIMETABLE("Timetable"), ATTENDANCE("Attendance"), MARKS("Marks"), GRADES("Grade history"), EXAMS("Exam schedule"), CALENDAR("Academic calendar"), RESULTS("Semester results") }
@@ -87,7 +93,14 @@ data class CollegeSnapshot(
     val grades: List<GradeRecord> = emptyList(), val summary: CgpaSummary? = null, val statuses: List<DatasetStatus> = emptyList(),
     val exams: List<ExamSlot> = emptyList(), val calendar: List<CalendarDay> = emptyList(),
     val results: List<SemesterResult> = emptyList(),
+    /** Marks of every synced semester (including the current one), from the main sync or a marks-only sync. */
+    val marksBySemester: Map<String, List<MarkComponent>> = emptyMap(),
+    /** When each semester's marks were last downloaded. */
+    val marksSyncedAt: Map<String, Instant> = emptyMap(),
+    val biometric: BiometricLog? = null,
 ) {
+    /** Marks for [semesterId]; the current semester falls back to [marks]. */
+    fun marksFor(semesterId: String?): List<MarkComponent> = if (semesterId == null || semesterId == semester?.id) marks else marksBySemester[semesterId].orEmpty()
     fun calendarOn(day: java.time.LocalDate) = calendar.filter { it.date == day }
     fun examsOn(day: java.time.LocalDate) = exams.filter { it.date == day }
     val connected: Boolean get() = syncedAt != null
@@ -101,6 +114,10 @@ interface CollegeRepository {
     /** Atomically replaces each successfully imported dataset; failed datasets keep their cached rows. */
     suspend fun save(import: CollegeImport)
     suspend fun clear()
+    /** Marks-only sync: replaces the marks of [semester] only; nothing else changes. */
+    suspend fun saveMarks(semester: Semester, marks: List<MarkComponent>, at: Instant) {}
+    /** Biometric-only sync: replaces the saved biometric log. */
+    suspend fun saveBiometric(log: BiometricLog) {}
     /** Restores a full snapshot (clear + import with the original sync time and statuses). */
     suspend fun replaceAll(s: CollegeSnapshot) {
         clear()
@@ -108,6 +125,10 @@ interface CollegeRepository {
         save(CollegeImport(sem, s.semesters, s.syncedAt ?: java.time.Instant.EPOCH, s.courses, s.meetings, s.attendance, s.marks, s.grades, s.summary,
             Dataset.entries.map { d -> s.statuses.firstOrNull { it.dataset == d }?.takeIf { it.state == ImportState.OK || it.state == ImportState.EMPTY }
                 ?: DatasetStatus(d, ImportState.OK, 0, "restored from backup") }, s.exams, s.calendar, s.results))
+        s.marksBySemester.filterKeys { it != sem.id }.forEach { (id, rows) ->
+            saveMarks(s.semesters.firstOrNull { it.id == id } ?: Semester(id, id), rows, s.marksSyncedAt[id] ?: s.syncedAt ?: java.time.Instant.EPOCH)
+        }
+        s.biometric?.let { saveBiometric(it) }
     }
 }
 
@@ -178,6 +199,14 @@ fun CollegeSnapshot.relevantCalendarOn(date: java.time.LocalDate): List<Calendar
 /** Holidays and exam days (calendar CAT/FAT label, or any paper in the exam schedule) have no regular classes. */
 fun CollegeSnapshot.noClassesOn(date: java.time.LocalDate): Boolean =
     calendarOn(date).any { it.kind == CalendarKind.HOLIDAY || it.kind == CalendarKind.EXAM } || exams.any { it.date == date }
+
+/** Marks-only sync: new or changed scores for [semesterId]; nothing on the first download of that semester. */
+fun newMarks(before: CollegeSnapshot, semesterId: String, after: List<MarkComponent>): List<MarkComponent> {
+    val previous = before.marksFor(semesterId)
+    if (before.syncedAt == null || previous.isEmpty()) return emptyList()
+    val old = previous.associateBy { Triple(it.courseCode, it.courseType, it.title) }
+    return after.filter { m -> m.scored != null && old[Triple(m.courseCode, m.courseType, m.title)]?.scored != m.scored }
+}
 
 fun newMarks(before: CollegeSnapshot, after: CollegeImport): List<MarkComponent> {
     if (before.syncedAt == null || before.semester?.id != after.semester.id || before.marks.isEmpty()) return emptyList()

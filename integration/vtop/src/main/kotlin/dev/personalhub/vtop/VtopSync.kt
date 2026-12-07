@@ -13,10 +13,55 @@ sealed interface SyncOutcome {
     data class Success(val import: CollegeImport) : SyncOutcome
     /** Reason is a fixed code or short sentence — never portal text. */
     data class Failure(val reason: String) : SyncOutcome
+    /** Marks-only sync for one semester. */
+    data class Marks(val semester: Semester, val marks: List<MarkComponent>, val status: DatasetStatus, val semesters: List<Semester>) : SyncOutcome
+    /** Biometric-only sync. */
+    data class Biometric(val log: BiometricLog) : SyncOutcome
 }
+
+/** Which part of the portal a sync reads. */
+enum class SyncMode { ALL, MARKS, BIOMETRIC }
 
 /** Converts the bounded script payload into a validated import. Pure apart from org.json, JVM-testable. */
 object VtopImport {
+    private fun failure(root: JSONObject) = SyncOutcome.Failure(when (root.optString("reason")) {
+        "not_signed_in" -> "Sign in on the portal first."
+        "session_expired" -> "The portal session expired. Sign in again."
+        "semester_unavailable" -> "That semester isn't offered on the portal's Marks page yet."
+        else -> "The portal page changed; sync stopped safely."
+    })
+
+    /** Marks-only payload -> rows for that one semester. */
+    fun buildMarks(payload: String, semesterId: String, names: List<Semester> = emptyList()): SyncOutcome {
+        val root = runCatching { JSONObject(payload) }.getOrElse { return SyncOutcome.Failure("Portal response could not be read.") }
+        if (root.optString("phase") == "error") return failure(root)
+        val opts = root.optJSONArray("semesters")
+        val semesters = VtopParser.semesters((0 until (opts?.length() ?: 0)).map { val o = opts!!.getJSONArray(it); o.optString(0) to o.optString(1) })
+        val semester = semesters.firstOrNull { it.id == semesterId } ?: names.firstOrNull { it.id == semesterId } ?: Semester(semesterId, semesterId)
+        val d = root.optJSONObject("datasets")?.optJSONObject("marks") ?: return SyncOutcome.Failure("The portal returned no marks page.")
+        if (d.optString("error") == "session_expired") return SyncOutcome.Failure("The portal session expired. Sign in again.")
+        if (d.optInt("status") !in 200..299) return SyncOutcome.Failure("Marks page failed (HTTP ${d.optInt("status")}). Saved marks unchanged.")
+        val tables = VtopScripts.tables(d.optJSONArray("tables"))
+        VtopDiagnostics.last = "marks-only " + VtopDiagnostics.describe("marks", tables)
+        val parsed = VtopParser.marks(tables)
+        if (parsed.status.state == ImportState.FAILED) return SyncOutcome.Failure("Marks page not recognised: ${parsed.status.detail}. Saved marks unchanged.")
+        return SyncOutcome.Marks(semester, parsed.rows, parsed.status, semesters)
+    }
+
+    /** Biometric payload -> log. An unrecognised page yields an empty log with a structure-only note. */
+    fun buildBiometric(payload: String, now: Instant): SyncOutcome {
+        val root = runCatching { JSONObject(payload) }.getOrElse { return SyncOutcome.Failure("Portal response could not be read.") }
+        if (root.optString("phase") == "error") return failure(root)
+        val d = root.optJSONObject("datasets")?.optJSONObject("biometric")
+        val tables = VtopScripts.tables(d?.optJSONArray("tables"))
+        val shapes = root.optJSONArray("shapes")?.toString()?.filter { it.isLetterOrDigit() || it in "_/:.,={}\" -[]" }?.take(3000)
+        VtopDiagnostics.last = "biometric menu=${root.optString("menuPath")} shapes=$shapes " + VtopDiagnostics.describe("biometric", tables)
+        BiometricParser.parse(tables, now)?.let { return SyncOutcome.Biometric(it) }
+        val note = if (root.isNull("menuPath") || root.optString("menuPath").isEmpty()) "Biometric Info wasn't found in the portal menu."
+            else "Biometric Info opened but no log table was recognised (${tables.size} tables)."
+        return SyncOutcome.Biometric(BiometricLog(emptyList(), emptyList(), now, note))
+    }
+
     fun build(payload: String, now: Instant, preferredSemester: String? = null): SyncOutcome {
         val skipped = runCatching { JSONObject(payload).optJSONArray("skipped") }.getOrNull()
             ?.let { a -> (0 until a.length()).map { a.optString(it) }.toSet() }.orEmpty()
@@ -154,12 +199,13 @@ class VtopSyncView(context: Context, private val status: (String) -> Unit) : Web
         evaluateJavascript(VtopScripts.STATE) { if (VtopScripts.unquote(it) == "signed_in" && !signedInReported) { signedInReported = true; onSignedIn?.invoke() } }
     }
 
-    fun sync(semesterId: String?, full: Boolean = true, done: (SyncOutcome) -> Unit) {
+    fun sync(semesterId: String?, full: Boolean = true, mode: SyncMode = SyncMode.ALL, names: List<Semester> = emptyList(), done: (SyncOutcome) -> Unit) {
         if (syncing) return
         if (!PortalPolicy.permits(url.orEmpty())) { done(SyncOutcome.Failure("Open the official portal first.")); return }
         syncing = true
-        status("Signed in. Reading semesters…")
-        evaluateJavascript(VtopScripts.sync(semesterId, full), null)
+        if (mode == SyncMode.MARKS && semesterId == null) { syncing = false; done(SyncOutcome.Failure("Pick a semester first.")); return }
+        status(when (mode) { SyncMode.ALL -> "Signed in. Reading semesters…"; SyncMode.MARKS -> "Signed in. Downloading marks…"; SyncMode.BIOMETRIC -> "Signed in. Opening Biometric Info…" })
+        evaluateJavascript(when (mode) { SyncMode.ALL -> VtopScripts.sync(semesterId, full); SyncMode.MARKS -> VtopScripts.marks(semesterId!!); SyncMode.BIOMETRIC -> VtopScripts.biometric() }, null)
         val deadline = System.currentTimeMillis() + 300_000
         val poll = object : Runnable {
             override fun run() {
@@ -167,7 +213,11 @@ class VtopSyncView(context: Context, private val status: (String) -> Unit) : Web
                     val payload = VtopScripts.unquote(encoded).orEmpty()
                     val phase = runCatching { JSONObject(payload).optString("phase") }.getOrDefault("")
                     when {
-                        phase == "done" || phase == "error" -> { syncing = false; done(VtopImport.build(payload, Instant.now(), semesterId)) }
+                        phase == "done" || phase == "error" -> { syncing = false; done(when (mode) {
+                            SyncMode.ALL -> VtopImport.build(payload, Instant.now(), semesterId)
+                            SyncMode.MARKS -> VtopImport.buildMarks(payload, semesterId!!, names)
+                            SyncMode.BIOMETRIC -> VtopImport.buildBiometric(payload, Instant.now())
+                        }) }
                         System.currentTimeMillis() > deadline -> { syncing = false; done(SyncOutcome.Failure("The portal took too long to respond. Saved data unchanged.")) }
                         else -> {
                             val step = runCatching { JSONObject(payload).optString("step") }.getOrDefault("")

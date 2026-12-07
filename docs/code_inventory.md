@@ -60,6 +60,7 @@ Purpose comments in source and the progress log describe responsibilities.
 | `focus/data/schemas/dev.personalhub.focus.data.FocusDatabase/1.json` | Source/config/schema |
 | `focus/data/schemas/dev.personalhub.focus.data.FocusDatabase/2.json` | Source/config/schema |
 | `focus/data/schemas/dev.personalhub.focus.data.FocusDatabase/3.json` | Source/config/schema |
+| `college/data/schemas/dev.personalhub.college.data.CollegeDatabase/5.json` | Source/config/schema |
 | `focus/data/schemas/dev.personalhub.focus.data.FocusDatabase/4.json` | Source/config/schema |
 | `focus/data/src/androidTest/kotlin/dev/personalhub/focus/data/FocusDatabaseTest.kt` | Test |
 | `focus/data/src/androidTest/kotlin/dev/personalhub/focus/data/FocusPersistenceTest.kt` | Test |
