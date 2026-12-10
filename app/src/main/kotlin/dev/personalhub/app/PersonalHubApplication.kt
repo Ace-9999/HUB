@@ -63,6 +63,7 @@ class PersonalHubApplication : Application(), dev.personalhub.monitoring.UsageHo
         Channels.create(this)
         mainScope.launch { CollegeNotices.scheduleClassAlert(this@PersonalHubApplication) }
         mainScope.launch { updates.schedule() }
+        dev.personalhub.app.signals.Steps.schedule(this)
         mainScope.launch { if (googleTasks.enabled()) { googleTasks.schedule(this@PersonalHubApplication); googleTasks.syncSoon(this@PersonalHubApplication, 1) } }
     }
 }
@@ -97,10 +98,16 @@ class SettingsStore(private val context: Context) {
     suspend fun notifyMarks(on: Boolean) { context.preferences.edit { it[marksKey] = on } }
     suspend fun notifyRest(on: Boolean) { context.preferences.edit { it[restKey] = on } }
     suspend fun autoUpdate(on: Boolean) { context.preferences.edit { it[updatesKey] = on } }
+    private val stepGoalKey = androidx.datastore.preferences.core.intPreferencesKey("stepGoal")
+    private val strideKey = androidx.datastore.preferences.core.intPreferencesKey("strideCm")
+    val stepGoal = context.preferences.data.map { it[stepGoalKey] ?: DEFAULT_STEP_GOAL }
+    val strideCm = context.preferences.data.map { it[strideKey] ?: DEFAULT_STRIDE_CM }
+    suspend fun stepGoal(steps: Int) { require(steps in 100..100_000); context.preferences.edit { it[stepGoalKey] = steps } }
+    suspend fun strideCm(cm: Int) { require(cm in 30..150); context.preferences.edit { it[strideKey] = cm } }
     val theme = context.preferences.data.map { it[themeKey] ?: DEFAULT_THEME }
     suspend fun theme(value: String) {
         require(value in setOf("system", "dark", "light"))
         context.preferences.edit { it[themeKey] = value }
     }
-    companion object { const val DEFAULT_THEME = "light" }
+    companion object { const val DEFAULT_THEME = "light"; const val DEFAULT_STEP_GOAL = 8000; const val DEFAULT_STRIDE_CM = 75 }
 }

@@ -281,9 +281,10 @@ private val TrainNavSaver = androidx.compose.runtime.saveable.listSaver<dev.pers
     }
     androidx.compose.foundation.text.BasicText(greeting, style = MaterialTheme.typography.displayLarge.copy(color = Hub.colors.ink), maxLines = 1, softWrap = false,
         autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 20.sp, maxFontSize = MaterialTheme.typography.displayLarge.fontSize))
+    SunLine()
     Text("Here's your day at a glance ✨", style = MaterialTheme.typography.bodyLarge, color = Hub.colors.inkSoft)
-    TodayGlance(focus, college, training, usage, openCollege = { openCollege(CollegePage.OVERVIEW) }, openTasks = { openFocus(0) }, openHabits = { openFocus(1) },
-        openUsage = { openFocus(4) }, openTrain = { openTrain(dev.personalhub.feature.training.TrainNav()) })
+    TodayGlance(app, focus, college, usage, openCollege = { openCollege(CollegePage.OVERVIEW) }, openTasks = { openFocus(0) },
+        openUsage = { openFocus(4) }, openSettings = onSettings)
     val context = LocalContext.current
     val fact = remember { FunFacts.random(context) }
     CollegeTodayCards(college, openCollege, fact)
@@ -302,6 +303,23 @@ private val TrainNavSaver = androidx.compose.runtime.saveable.listSaver<dev.pers
     }
 }
 
+
+/** Daily step goal (fills the Today ring) and stride length (turns steps into distance walked). */
+@Composable private fun StepSettingsCard(app: PersonalHubApplication) {
+    val scope = rememberCoroutineScope()
+    val goal by app.settings.stepGoal.collectAsStateWithLifecycle(SettingsStore.DEFAULT_STEP_GOAL)
+    val stride by app.settings.strideCm.collectAsStateWithLifecycle(SettingsStore.DEFAULT_STRIDE_CM)
+    var goalText by remember(goal) { mutableStateOf(goal.toString()) }
+    var strideText by remember(stride) { mutableStateOf(stride.toString()) }
+    HubCard("👟 Steps") {
+        HubField(goalText, { v -> goalText = v.filter(Char::isDigit).take(6); goalText.toIntOrNull()?.takeIf { it in 100..100_000 }?.let { scope.launch { app.settings.stepGoal(it) } } },
+            "Daily step goal", placeholder = "8000", number = true, committed = goalText == goal.toString())
+        HubField(strideText, { v -> strideText = v.filter(Char::isDigit).take(3); strideText.toIntOrNull()?.takeIf { it in 30..150 }?.let { scope.launch { app.settings.strideCm(it) } } },
+            "Stride length (cm)", placeholder = "75", number = true, committed = strideText == stride.toString())
+        Text("Steps come from the phone's step counter and stay on this device. Distance = steps × stride (about 0.41 × your height).",
+            style = MaterialTheme.typography.bodySmall, color = Hub.colors.inkSoft)
+    }
+}
 
 /** Session unlock state for the Focus lock; observable so the page re-composes on unlock. */
 object FocusLock {
@@ -339,6 +357,7 @@ object FocusLock {
             androidx.compose.material3.Icon(HubIcons.Arrow, null, tint = Hub.colors.ink)
         }
     }
+    StepSettingsCard(app)
     VtopLoginCard(app.vtopAccount, onVtopLogin)
     GoogleTasksSettingsCard(google)
     UpdatesCard(app)

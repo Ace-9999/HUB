@@ -1,5 +1,18 @@
 package dev.personalhub.app
 
+import android.Manifest
+import android.content.Intent
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
@@ -7,11 +20,26 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
+import dev.personalhub.app.signals.Place
+import dev.personalhub.app.signals.StepLog
+import dev.personalhub.app.signals.Steps
+import dev.personalhub.app.signals.Sun
+import dev.personalhub.app.signals.Unlocks
+import dev.personalhub.app.signals.formatDistance
 import dev.personalhub.college.api.CalendarKind
 import dev.personalhub.college.api.noClassesOn
 import dev.personalhub.design.*
@@ -19,20 +47,25 @@ import dev.personalhub.feature.college.CollegeViewModel
 import dev.personalhub.feature.focus.FocusViewModel
 import dev.personalhub.feature.focus.UsageViewModel
 import dev.personalhub.feature.focus.format
-import dev.personalhub.feature.training.TrainingViewModel
 import dev.personalhub.focus.api.SectionKind
 import dev.personalhub.focus.api.agenda
 import dev.personalhub.focus.api.goalMet
 import dev.personalhub.usage.api.Surface
 import dev.personalhub.usage.api.formatDuration
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.LocalDate
-import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /** Small emoji stat tile for the Today glance grid: plain surface, bold value (calm, like the workout history boxes). [color] is unused. */
 @Composable private fun Glance(emoji: String, value: String, label: String, @Suppress("UNUSED_PARAMETER") color: Color, modifier: Modifier, onClick: () -> Unit) {
     HubSurface(modifier, color = Hub.colors.surface, radius = 16.dp, shadow = 3.dp, onClick = onClick, onClickLabel = label) {
-        Column(Modifier.fillMaxWidth().padding(vertical = 12.dp, horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.fillMaxSize().padding(vertical = 12.dp, horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
             Text(emoji, style = MaterialTheme.typography.headlineMedium)
             Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = Hub.colors.ink, maxLines = 1, softWrap = false)
             Text(label, style = MaterialTheme.typography.labelSmall, color = Hub.colors.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
@@ -40,30 +73,129 @@ import java.time.ZoneId
     }
 }
 
-@Composable fun TodayGlance(focus: FocusViewModel, college: CollegeViewModel, training: TrainingViewModel, usage: UsageViewModel,
-    openCollege: () -> Unit, openTasks: () -> Unit, openHabits: () -> Unit, openUsage: () -> Unit, openTrain: () -> Unit) {
+@Composable fun TodayGlance(app: PersonalHubApplication, focus: FocusViewModel, college: CollegeViewModel, usage: UsageViewModel,
+    openCollege: () -> Unit, openTasks: () -> Unit, openUsage: () -> Unit, openSettings: () -> Unit) {
     val f by focus.state.collectAsStateWithLifecycle()
     val c by college.state.collectAsStateWithLifecycle()
-    val t by training.state.collectAsStateWithLifecycle()
     val u by usage.state.collectAsStateWithLifecycle()
     val today = f.today
     val holiday = c.snapshot.calendarOn(today).any { it.kind == CalendarKind.HOLIDAY }
     val classes = if (c.snapshot.noClassesOn(today)) 0 else c.snapshot.meetingsOn(today.dayOfWeek).size
     val tasksLeft = agenda(f.snapshot, today).filter { it.kind == SectionKind.OVERDUE || it.kind == SectionKind.TODAY }.sumOf { it.items.size }
-    val habits = f.snapshot.habits
-    val logged = habits.count { h -> f.snapshot.habitEntries.any { it.habitId == h.id && it.day == today } }
     val screen = u.today?.time() ?: Duration.ZERO
-    val week = t.finished.count { dev.personalhub.training.api.inRange(it, today.minusDays(6), today, ZoneId.systemDefault()) }
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Glance(if (holiday) "🎉" else "📚", if (holiday) "Off" else "$classes", if (holiday) "holiday" else "classes", Hub.colors.cyan, Modifier.weight(1f), openCollege)
         Glance(if (tasksLeft == 0) "✅" else "📝", "$tasksLeft", "tasks left", Hub.colors.lime, Modifier.weight(1f), openTasks)
-        Glance("💧", if (habits.isEmpty()) "–" else "$logged/${habits.size}", "habits", Hub.colors.mint, Modifier.weight(1f), openHabits)
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Glance("📱", short(screen), "scrolling today", Hub.colors.lavender, Modifier.weight(1f), openUsage)
-        Glance("🏋️", "$week", "workouts · 7d", Hub.colors.apricot, Modifier.weight(1f), openTrain)
-        Glance("🔥", "${streak(f, today)}", "day streak", Hub.colors.peach, Modifier.weight(1f), openHabits)
     }
+    Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        StepsTile(app, Modifier.weight(2f).fillMaxHeight(), openSettings)
+        UnlocksTile(Modifier.weight(1f).fillMaxHeight())
+    }
+}
+
+/** Steps today inside a ring that fills toward the daily goal (set in Settings), with distance walked underneath. */
+@Composable private fun StepsTile(app: PersonalHubApplication, modifier: Modifier, openSettings: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val hasSensor = remember { Steps.available(context) }
+    var granted by remember { mutableStateOf(Steps.granted(context)) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> granted = ok; if (ok) Steps.schedule(context) }
+    val goal by app.settings.stepGoal.collectAsStateWithLifecycle(SettingsStore.DEFAULT_STEP_GOAL)
+    val stride by app.settings.strideCm.collectAsStateWithLifecycle(SettingsStore.DEFAULT_STRIDE_CM)
+    val saved by remember { Steps.log(context) }.collectAsStateWithLifecycle(null)
+    var live by remember { mutableStateOf<Long?>(null) }
+    val today = LocalDate.now()
+    if (granted && hasSensor) DisposableEffect(Unit) {
+        val sm = context.getSystemService(SensorManager::class.java)
+        var savedAt = 0L
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(e: SensorEvent) {
+                val v = e.values[0].toLong(); live = v
+                // Persist at most every 30 s while walking; the 15-minute sampler covers the rest.
+                if (System.currentTimeMillis() - savedAt > 30_000) { savedAt = System.currentTimeMillis(); scope.launch { Steps.record(context, v, LocalDate.now()) } }
+            }
+            override fun onAccuracyChanged(s: Sensor?, a: Int) {}
+        }
+        sm.registerListener(listener, sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER), SensorManager.SENSOR_DELAY_NORMAL)
+        onDispose { sm.unregisterListener(listener); live?.let { v -> app.scope.launch { Steps.record(context, v, LocalDate.now()) } } }
+    }
+    val steps = live?.let { StepLog.of(saved, it, today).steps } ?: saved?.takeIf { it.day == today }?.steps ?: 0L
+    val ready = granted && hasSensor
+    HubSurface(modifier, radius = 16.dp, shadow = 3.dp, onClickLabel = if (ready) "Step goal settings" else "Allow step counting",
+        onClick = { if (ready) openSettings() else if (hasSensor) ask.launch(Manifest.permission.ACTIVITY_RECOGNITION) }) {
+        Column(Modifier.fillMaxSize().padding(vertical = 12.dp, horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
+            Box(Modifier.size(132.dp), contentAlignment = Alignment.Center) {
+                StepRing(if (goal > 0) steps / goal.toFloat() else 0f, Modifier.fillMaxSize())
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("👟", style = MaterialTheme.typography.titleLarge)
+                    Text(if (ready) "%,d".format(steps) else "–", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Hub.colors.ink, maxLines = 1, softWrap = false)
+                    Text(when { !hasSensor -> "no sensor"; !granted -> "tap to count"; else -> "of %,d".format(goal) },
+                        style = MaterialTheme.typography.labelSmall, color = Hub.colors.inkSoft, maxLines = 1)
+                }
+            }
+            Text("📍 ${formatDistance(if (ready) steps else 0, stride)} walked", style = MaterialTheme.typography.labelLarge, color = Hub.colors.ink, maxLines = 1)
+        }
+    }
+}
+
+/** Outlined capsule ring in the sticker style; lime while short of the goal, mint once reached. */
+@Composable private fun StepRing(fraction: Float, modifier: Modifier) {
+    val c = Hub.colors
+    val f by animateFloatAsState(fraction.coerceIn(0f, 1f), tween(600), label = "steps")
+    val fill = if (fraction >= 1f) c.mint else c.lime
+    Canvas(modifier) {
+        val w = 14.dp.toPx(); val edge = 1.5.dp.toPx()
+        val inset = w / 2 + edge
+        val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
+        val topLeft = Offset(inset, inset)
+        drawArc(c.raised, 0f, 360f, false, topLeft, arcSize, style = Stroke(w))
+        if (f > 0f) {
+            drawArc(c.outline, -90f, 360f * f, false, topLeft, arcSize, style = Stroke(w + edge * 2, cap = StrokeCap.Round))
+            drawArc(fill, -90f, 360f * f, false, topLeft, arcSize, style = Stroke(w, cap = StrokeCap.Round))
+        }
+        val r = size.minDimension / 2
+        drawCircle(c.outline, r - edge / 2, style = Stroke(edge))
+        drawCircle(c.outline, r - edge * 1.5f - w, style = Stroke(edge))
+    }
+}
+
+/** Lock-screen unlocks since midnight (needs "Usage access"; the tile opens that setting until it is granted). */
+@Composable private fun UnlocksTile(modifier: Modifier) {
+    val context = LocalContext.current
+    var count by remember { mutableStateOf<Int?>(null) }
+    val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    LaunchedEffect(state) {
+        if (state == Lifecycle.State.RESUMED) while (true) { count = withContext(Dispatchers.IO) { Unlocks.today(context) }; delay(60_000) }
+    }
+    Glance("🔓", count?.toString() ?: "Allow", if (count == null) "unlock count" else "unlocks today", Hub.colors.cyan, modifier) {
+        if (count == null) {
+            val pkg = android.net.Uri.parse("package:${context.packageName}")
+            runCatching { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, pkg)) }
+                .recoverCatching { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+        }
+    }
+}
+
+/** "Sunrise at 6:17" before dawn, "Sunset at 17:41" during the day; worked out offline from the saved approximate place. */
+@Composable fun SunLine() {
+    val context = LocalContext.current
+    var granted by remember { mutableStateOf(Place.granted(context)) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> granted = ok }
+    val place by remember { Place.saved(context) }.collectAsStateWithLifecycle(null)
+    LaunchedEffect(granted) { if (granted) withContext(Dispatchers.IO) { Place.refresh(context) } }
+    var now by remember { mutableStateOf(ZonedDateTime.now()) }
+    LaunchedEffect(Unit) { while (true) { delay(60_000); now = ZonedDateTime.now() } }
+    val p = place
+    if (p == null) {
+        if (!granted) Text("🌅 Tap to show sunrise & sunset", style = MaterialTheme.typography.titleMedium, color = Hub.colors.inkSoft,
+            modifier = Modifier.clickable(onClickLabel = "Allow approximate location") { ask.launch(Manifest.permission.ACCESS_COARSE_LOCATION) })
+        return
+    }
+    val e = Sun.next(now, p.first, p.second) ?: return
+    val fmt = DateTimeFormatter.ofPattern(if (android.text.format.DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a", Locale.ENGLISH)
+    val at = e.at.atZone(now.zone).format(fmt)
+    Text(if (e.sunrise) "🌅 Sunrise at $at" else "🌇 Sunset at $at", style = MaterialTheme.typography.titleMedium, color = Hub.colors.ink)
 }
 
 /** Tile-sized duration: "45s", "12m", "1h 28m" (no seconds once past a minute). */
@@ -71,17 +203,6 @@ private fun short(d: Duration): String = when {
     d.toMinutes() < 1 -> "${d.seconds}s"
     d.toHours() < 1 -> "${d.toMinutes()}m"
     else -> "${d.toHours()}h ${d.toMinutes() % 60}m"
-}
-
-/** Consecutive days (ending today or yesterday) on which every non-private habit with an entry met its goal. Unknown days break it. */
-private fun streak(f: dev.personalhub.feature.focus.FocusUi, today: LocalDate): Int {
-    val habits = f.snapshot.habits.filter { !it.sensitive }
-    if (habits.isEmpty()) return 0
-    fun good(d: LocalDate) = habits.all { h -> goalMet(h, f.snapshot.habitEntries.firstOrNull { it.habitId == h.id && it.day == d }) == true }
-    var d = if (good(today)) today else today.minusDays(1)
-    var n = 0
-    while (n < 365 && good(d)) { n++; d = d.minusDays(1) }
-    return n
 }
 
 /** Quick habit chips: tap to open Habits; shows today's value or "–" (private habits stay hidden). */
