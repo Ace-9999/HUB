@@ -89,8 +89,11 @@ import java.util.Locale
     val tasksLeft = agenda(f.snapshot, today).filter { it.kind == SectionKind.OVERDUE || it.kind == SectionKind.TODAY }.sumOf { it.items.size }
     val screen = u.today?.time() ?: Duration.ZERO
     // Steps on the left; classes, tasks and scrolling stacked on the right. The steps bars stretch to match.
-    Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        StepsTile(app, Modifier.weight(2f).fillMaxHeight(), openSettings)
+    Row(Modifier.height(340.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.weight(2f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            StepsTile(app, Modifier.fillMaxWidth().weight(1f), openSettings)
+            AttendanceTile(c.snapshot.attendance, Modifier.fillMaxWidth().height(68.dp), openCollege)
+        }
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Glance(if (holiday) "🎉" else "📚", if (holiday) "Off" else "$classes", if (holiday) "holiday" else "classes", Hub.colors.cyan, Modifier.fillMaxWidth().weight(1f), openCollege)
             Glance(if (tasksLeft == 0) "✅" else "📝", "$tasksLeft", "tasks left", Hub.colors.lime, Modifier.fillMaxWidth().weight(1f), openTasks)
@@ -154,9 +157,27 @@ import java.util.Locale
     }
 }
 
+/** Overall attendance across all courses (attended / total), with a bar in the steps accent. */
+@Composable private fun AttendanceTile(records: List<dev.personalhub.college.api.AttendanceRecord>, modifier: Modifier, onClick: () -> Unit) {
+    val total = records.sumOf { it.total }
+    val pct = if (total == 0) null else records.sumOf { it.attended } * 100.0 / total
+    val f by animateFloatAsState(((pct ?: 0.0) / 100).toFloat().coerceIn(0f, 1f), tween(600), label = "att")
+    HubSurface(modifier, color = StepCard, radius = 24.dp, shadow = 3.dp, onClick = onClick, onClickLabel = "Open attendance") {
+        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text("Attendance", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, color = Color.White, modifier = Modifier.weight(1f))
+                Text(pct?.let { "%.1f%%".format(Locale.US, it) } ?: "–", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
+            }
+            Box(Modifier.fillMaxWidth().height(10.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(50)).drawBehind { hatch(5.dp.toPx()) }) {
+                Box(Modifier.fillMaxHeight().fillMaxWidth(f).background(StepAccent, androidx.compose.foundation.shape.RoundedCornerShape(50)))
+            }
+        }
+    }
+}
+
 private val StepCard = Color(0xFF141414)
 private val StepPanel = Color(0xFF242424)
-private val StepAccent = Color(0xFFFF7A50)
+private val StepAccent = Color(0xFF5560FF)
 private val StepMuted = Color(0xFF8C8C8C)
 private val StepHatch = Color(0xFF4A4A4A)
 
@@ -196,7 +217,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.hatch(gap: Float = 
                         Text(day.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, Locale.ENGLISH), fontSize = 10.sp,
                             color = StepMuted, maxLines = 1, softWrap = false)
                         val frac = if (goal > 0) (n / goal.toFloat()).coerceIn(0f, 1f) else 0f
-                        Box(Modifier.fillMaxWidth(0.6f).weight(1f).heightIn(min = 30.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(5.dp))
+                        Box(Modifier.fillMaxWidth(0.6f).weight(1f).heightIn(min = 12.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(5.dp))
                             .drawBehind { hatch(5.dp.toPx()) }, contentAlignment = Alignment.BottomCenter) {
                             if (n > 0) Box(Modifier.fillMaxWidth().fillMaxHeight(frac.coerceAtLeast(0.06f)).background(StepAccent, androidx.compose.foundation.shape.RoundedCornerShape(5.dp)))
                             else Box(Modifier.fillMaxWidth().height(3.dp).background(StepMuted.copy(alpha = 0.6f)))

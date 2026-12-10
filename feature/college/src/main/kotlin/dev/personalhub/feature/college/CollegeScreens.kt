@@ -146,32 +146,50 @@ private val palette @Composable get() = listOf(Hub.colors.lime, Hub.colors.mint,
     }
 }
 
+/** Compact sync card: last sync, semester and the two sync buttons. Everything else lives in the details popup (tap the card). */
 @Composable private fun SyncCard(vm: CollegeViewModel, s: CollegeSnapshot, onConnect: (String?, Boolean) -> Unit) {
-    var confirm by remember { mutableStateOf(false) }
-    HubCard("Portal sync", trailing = { Pill(s.syncedAt?.let { "Synced" } ?: "Never", Hub.colors.mint) }) {
-        s.syncedAt?.let { Text("Last sync ${it.atZone(vm.time.zone).format(syncFmt)}", style = MaterialTheme.typography.bodyMedium, color = Hub.colors.inkSoft) }
-        s.statuses.sortedBy { it.dataset.ordinal }.forEach { st ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill(st.state.name.lowercase().replaceFirstChar(Char::uppercase), when (st.state) { ImportState.OK -> Hub.colors.mint; ImportState.EMPTY -> Hub.colors.raised; ImportState.FAILED -> Hub.colors.peach; ImportState.SKIPPED -> Hub.colors.lavender })
-                Text("${st.dataset.label} · ${st.detail}", style = MaterialTheme.typography.bodySmall, color = Hub.colors.ink, modifier = Modifier.weight(1f))
-            }
-        }
-        Text("Imported values are unverified until you compare them with the portal once.", style = MaterialTheme.typography.bodySmall, color = Hub.colors.inkSoft)
-        if (s.semesters.size > 1) {
-            Text("SEMESTER", style = MaterialTheme.typography.labelLarge, color = Hub.colors.ink)
-            PillTabs(s.semesters.map { it.name }, s.semesters.indexOfFirst { it.id == s.semester?.id }, { onConnect(s.semesters[it].id, true) }, color = Hub.colors.cyan)
-        }
+    var details by remember { mutableStateOf(false) }
+    HubCard("Portal sync", onClick = { details = true }, trailing = { Pill("Details", Hub.colors.surface) }) {
+        Text(s.syncedAt?.let { "Last sync ${it.atZone(vm.time.zone).format(syncFmt)}" } ?: "Never synced", style = MaterialTheme.typography.bodyMedium, color = Hub.colors.ink)
+        s.semester?.let { Text(it.name, style = MaterialTheme.typography.bodyMedium, color = Hub.colors.inkSoft) }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            HubButton("Sync now", { onConnect(s.semester?.id, false) }, Modifier.weight(1f), icon = HubIcons.Sync)
-            HubButton(if (confirm) "Confirm" else "Disconnect", { if (confirm) vm.disconnect { dev.personalhub.feature.college.SessionHooks.clear() } else confirm = true }, tone = ButtonTone.Danger)
+            HubButton("Sync now", { onConnect(s.semester?.id, false) }, Modifier.weight(1f))
+            HubButton("Full refresh", { onConnect(s.semester?.id, true) }, Modifier.weight(1f), tone = ButtonTone.Plain)
         }
-        HubButton("Full refresh", { onConnect(s.semester?.id, true) }, tone = ButtonTone.Plain, compact = true, icon = HubIcons.Sync)
-        Text("Sync now refreshes timetable, attendance, marks (this and last semester), Biometric Info and exams. Grade history and the academic calendar refresh on semester change or Full refresh.",
-            style = MaterialTheme.typography.bodySmall, color = Hub.colors.inkSoft)
-        if (confirm) Text("Disconnect deletes saved academic data from this device, signs the portal session out and forgets your saved VTOP login.", style = MaterialTheme.typography.bodySmall, color = Hub.colors.danger)
     }
+    if (details) SyncDetailsDialog(vm, s, onConnect) { details = false }
 }
 
+@Composable private fun SyncDetailsDialog(vm: CollegeViewModel, s: CollegeSnapshot, onConnect: (String?, Boolean) -> Unit, onClose: () -> Unit) {
+    var confirm by remember { mutableStateOf(false) }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
+        HubPanel(padding = 18.dp) {
+            Column(Modifier.heightIn(max = 640.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Portal sync", style = MaterialTheme.typography.titleLarge, color = Hub.colors.ink, modifier = Modifier.weight(1f))
+                    Pill(s.syncedAt?.let { "Synced" } ?: "Never", Hub.colors.mint)
+                }
+                s.syncedAt?.let { Text("Last sync ${it.atZone(vm.time.zone).format(syncFmt)}", style = MaterialTheme.typography.bodyMedium, color = Hub.colors.inkSoft) }
+                s.statuses.sortedBy { it.dataset.ordinal }.forEach { st ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Pill(st.state.name.lowercase().replaceFirstChar(Char::uppercase), when (st.state) { ImportState.OK -> Hub.colors.mint; ImportState.EMPTY -> Hub.colors.raised; ImportState.FAILED -> Hub.colors.peach; ImportState.SKIPPED -> Hub.colors.lavender })
+                        Text("${st.dataset.label} · ${st.detail}", style = MaterialTheme.typography.bodySmall, color = Hub.colors.ink, modifier = Modifier.weight(1f))
+                    }
+                }
+                Text("Imported values are unverified until you compare them with the portal once.", style = MaterialTheme.typography.bodySmall, color = Hub.colors.inkSoft)
+                if (s.semesters.size > 1) {
+                    Text("SEMESTER", style = MaterialTheme.typography.labelLarge, color = Hub.colors.ink)
+                    PillTabs(s.semesters.map { it.name }, s.semesters.indexOfFirst { it.id == s.semester?.id }, { onClose(); onConnect(s.semesters[it].id, true) }, color = Hub.colors.cyan)
+                }
+                Text("Sync now refreshes timetable, attendance, marks (this and last semester), Biometric Info and exams. Grade history and the academic calendar refresh on semester change or Full refresh.",
+                    style = MaterialTheme.typography.bodySmall, color = Hub.colors.inkSoft)
+                HubButton(if (confirm) "Confirm disconnect" else "Disconnect", { if (confirm) { onClose(); vm.disconnect { dev.personalhub.feature.college.SessionHooks.clear() } } else confirm = true },
+                    Modifier.fillMaxWidth(), tone = ButtonTone.Danger)
+                if (confirm) Text("Disconnect deletes saved academic data from this device, signs the portal session out and forgets your saved VTOP login.", style = MaterialTheme.typography.bodySmall, color = Hub.colors.danger)
+            }
+        }
+    }
+}
 /** App-provided hook so the feature can clear the portal session without depending on the WebView module. */
 object SessionHooks { var clear: () -> Unit = {} }
 

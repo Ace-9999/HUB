@@ -721,3 +721,15 @@ and the steps card's progress bars stretch to match their height.
 
 Tests: not run, by the owner's request (small visual changes). Build installed on the
 CPH2661 and checked by screenshot (dark theme).
+
+
+### 2026-12-10 - Attendance strip on Today; compact College sync card
+
+On Today, the steps card now spans the height of two side tiles, and a short strip below it
+shows overall attendance (attended / total across courses) with a progress bar. Steps and
+attendance use the same blue as the nav highlight. On College, the Portal sync card shows only
+the last sync, the semester, and Sync now / Full refresh. Dataset statuses, the semester picker,
+the explanation and Disconnect moved into a popup that opens when the card is tapped.
+
+Tests: not run, by the owner's request. Installed on the CPH2661 and checked by screenshot.
+Pending: open the sync details popup on the device.
