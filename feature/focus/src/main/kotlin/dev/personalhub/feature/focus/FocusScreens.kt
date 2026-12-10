@@ -238,6 +238,8 @@ private fun signingSha1(context: android.content.Context): String = runCatching 
         HubButton("Add", { adding = true; editing = null }, icon = HubIcons.Plus, compact = true) } })
     if (adding || editing != null) TaskEditor(vm, ui, editing) { adding = false; editing = null }
     if (pending == 0 && !adding) EmptyState("All clear", "Add a task with or without a date. Dated tasks are grouped as Today, Tomorrow, Next 7 days and Later.")
+    StickyStack(sections.filter { it.kind != SectionKind.COMPLETED }.flatMap { s -> s.items.map { PinnedTask(s.kind, it) } }, ui.today,
+        onDone = { vm.setTaskDone(it.day, true) }, onEdit = { editing = it; adding = false })
     sections.forEach { section ->
         val done = section.kind == SectionKind.COMPLETED
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {

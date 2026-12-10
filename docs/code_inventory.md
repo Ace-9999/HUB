@@ -58,6 +58,8 @@ Purpose comments in source and the progress log describe responsibilities.
 | `core/model/build.gradle.kts` | Source/config/schema |
 | `core/model/src/main/kotlin/dev/personalhub/core/Contracts.kt` | Source/config/schema |
 | `core/model/src/test/kotlin/dev/personalhub/core/ContractsTest.kt` | Test |
+| `feature/focus/src/main/kotlin/dev/personalhub/feature/focus/StickyNotes.kt` | Source/config/schema |
+| `feature/focus/src/test/kotlin/dev/personalhub/feature/focus/StickyNotesTest.kt` | Test |
 | `focus/api/build.gradle.kts` | Source/config/schema |
 | `focus/api/src/main/kotlin/dev/personalhub/focus/api/FocusModels.kt` | Source/config/schema |
 | `focus/api/src/main/kotlin/dev/personalhub/focus/api/FocusRepository.kt` | Source/config/schema |

@@ -671,3 +671,18 @@ The separate Sync marks and Biometric buttons are unchanged.
 PASS: PreviousSemesterTest 4/4, full unit suite, lint, build. Pending on the owner's
 phone: one live Sync now that shows the previous semester's marks and the
 biometric log updated.
+### Focus Tasks: pinned sticky-note stack (owner request, FOC-05) — 10 December 2026
+
+The Tasks tab now opens with a pinned stack of sticky notes for every pending task,
+in agenda order, with the existing checklist unchanged underneath. Each note shows
+its section and priority, a relative due time ("in 24 mins", "2 h late", "tomorrow"),
+the title in handwriting and the due time underlined. **Mark done ✓** and
+**Edit ↗** sit at the bottom. Flick the top note sideways to send it to the back, or
+use the counter's ‹ › arrows. Paper stays light with dark ink in both themes. Fonts
+are the system's built-in cursive and serif-monospace, so nothing is bundled or
+downloaded.
+
+PASS: StickyNotesTest 2/2, full unit suite, lint, `connectedFast` build; installed on
+the CPH2661. Pending: the phone was locked (PIN), so the look and flick gesture are
+not yet checked on the device. Also check that a sideways flick on a note doesn't
+switch app tabs.
