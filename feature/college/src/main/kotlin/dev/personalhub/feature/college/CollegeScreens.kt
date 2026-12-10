@@ -17,6 +17,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -91,33 +96,59 @@ private val palette @Composable get() = listOf(Hub.colors.lime, Hub.colors.mint,
         BigStat("Low att.", if (s.attendance.isEmpty()) "—" else low.toString(), caption = "below ${ui.target}%")
     }
     UpcomingClasses(vm, s) { onPage(CollegePage.TIMETABLE) }
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Tile("Attendance", HubIcons.Check, Hub.colors.mint, Modifier.weight(1f)) { onPage(CollegePage.ATTENDANCE) }
-        Tile("Calendar", HubIcons.Calendar, Hub.colors.lavender, Modifier.weight(1f)) { onPage(CollegePage.CALENDAR) }
+    // Liquid-glass section: a faint blue/teal glow behind gives the translucent tiles something to show through.
+    val dark = Hub.colors.dark
+    Column(Modifier.fillMaxWidth().drawBehind {
+        val b = Offset(size.width * 0.25f, size.height * 0.3f); val r1 = size.width * 0.75f
+        drawCircle(Brush.radialGradient(listOf(GlassBlue.copy(alpha = if (dark) 0.30f else 0.16f), Color.Transparent), b, r1), r1, b)
+        val g = Offset(size.width * 0.8f, size.height * 0.72f); val r2 = size.width * 0.65f
+        drawCircle(Brush.radialGradient(listOf(Color(0xFF93E3EA).copy(alpha = if (dark) 0.18f else 0.38f), Color.Transparent), g, r2), r2, g)
+    }, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Tile("Attendance", HubIcons.Check, Modifier.weight(1f)) { onPage(CollegePage.ATTENDANCE) }
+            Tile("Calendar", HubIcons.Calendar, Modifier.weight(1f)) { onPage(CollegePage.CALENDAR) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Tile("Marks", HubIcons.Chart, Modifier.weight(1f)) { onPage(CollegePage.MARKS) }
+            Tile("Exams", HubIcons.Edit, Modifier.weight(1f)) { onPage(CollegePage.EXAMS) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Tile("CGPA", HubIcons.Sparkle, Modifier.weight(1f)) { onPage(CollegePage.CGPA) }
+            Tile("Grades", HubIcons.School, Modifier.weight(1f)) { onPage(CollegePage.HISTORY) }
+        }
+        SyncCard(vm, s, onConnect)
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Tile("Marks", HubIcons.Chart, Hub.colors.apricot, Modifier.weight(1f)) { onPage(CollegePage.MARKS) }
-        Tile("Exams", HubIcons.Edit, Hub.colors.peach, Modifier.weight(1f)) { onPage(CollegePage.EXAMS) }
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Tile("CGPA", HubIcons.Sparkle, Hub.colors.lime, Modifier.weight(1f)) { onPage(CollegePage.CGPA) }
-        Tile("Grades", HubIcons.Chart, Hub.colors.cyan, Modifier.weight(1f)) { onPage(CollegePage.HISTORY) }
-    }
-    SyncCard(vm, s, onConnect)
 }
 
-@Composable private fun Tile(label: String, icon: ImageVector, color: Color, modifier: Modifier, onClick: () -> Unit) {
-    HubSurface(modifier, color = color, onClick = onClick, onClickLabel = "Open $label") {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Hub.colors.surface).border(1.5.dp, Hub.colors.outline, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-                    Icon(icon, null, tint = Hub.colors.ink, modifier = Modifier.size(22.dp))
-                }
-                Spacer(Modifier.weight(1f))
-                Icon(HubIcons.Arrow, null, tint = Hub.colors.onAccent, modifier = Modifier.size(20.dp))
-            }
-            Text(label, style = MaterialTheme.typography.titleLarge, color = Hub.colors.onAccent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+private val GlassBlue = Color(0xFF5560FF)
+
+/** Frosted translucent panel: white-tinted gradient, bright rim, soft top-left sheen and a drop shadow. */
+@Composable private fun Modifier.glass(shape: Shape = RoundedCornerShape(22.dp)): Modifier {
+    val dark = Hub.colors.dark
+    val fill = if (dark) listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.05f), Color.White.copy(alpha = 0.09f))
+        else listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.5f), Color.White.copy(alpha = 0.68f))
+    // No elevation shadow: it would show through the translucent fill as a dark inner box.
+    return this.clip(shape).background(Brush.linearGradient(fill))
+        .drawBehind {
+            drawRect(Brush.radialGradient(listOf(Color.White.copy(alpha = if (dark) 0.16f else 0.5f), Color.Transparent), Offset(size.width * 0.15f, 0f), size.width * 0.7f))
+            drawLine(Color.White.copy(alpha = if (dark) 0.4f else 0.95f), Offset(size.width * 0.08f, 1.dp.toPx()), Offset(size.width * 0.92f, 1.dp.toPx()), 1.dp.toPx())
         }
+        .border(1.dp, if (dark) Color.White.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.12f), shape)
+}
+
+@Composable private fun Tile(label: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
+    val c = Hub.colors
+    val chip = RoundedCornerShape(13.dp)
+    Column(modifier.glass().clickable(role = Role.Button, onClickLabel = "Open $label", onClick = onClick).padding(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(42.dp).clip(chip).background(if (c.dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.06f))
+                .border(1.dp, if (c.dark) Color.White.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.12f), chip), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = c.ink, modifier = Modifier.size(22.dp))
+            }
+            Spacer(Modifier.weight(1f))
+            Icon(HubIcons.Arrow, null, tint = c.inkSoft, modifier = Modifier.size(20.dp))
+        }
+        Text(label, style = MaterialTheme.typography.titleLarge, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -149,15 +180,32 @@ private val palette @Composable get() = listOf(Hub.colors.lime, Hub.colors.mint,
 /** Compact sync card: last sync, semester and the two sync buttons. Everything else lives in the details popup (tap the card). */
 @Composable private fun SyncCard(vm: CollegeViewModel, s: CollegeSnapshot, onConnect: (String?, Boolean) -> Unit) {
     var details by remember { mutableStateOf(false) }
-    HubCard("Portal sync", onClick = { details = true }, trailing = { Pill("Details", Hub.colors.surface) }) {
-        Text(s.syncedAt?.let { "Last sync ${it.atZone(vm.time.zone).format(syncFmt)}" } ?: "Never synced", style = MaterialTheme.typography.bodyMedium, color = Hub.colors.ink)
-        s.semester?.let { Text(it.name, style = MaterialTheme.typography.bodyMedium, color = Hub.colors.inkSoft) }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            HubButton("Sync now", { onConnect(s.semester?.id, false) }, Modifier.weight(1f))
-            HubButton("Full refresh", { onConnect(s.semester?.id, true) }, Modifier.weight(1f), tone = ButtonTone.Plain)
+    val c = Hub.colors
+    Column(Modifier.fillMaxWidth().glass().clickable(onClickLabel = "Sync details") { details = true }.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Portal sync", style = MaterialTheme.typography.titleLarge, color = c.ink, modifier = Modifier.weight(1f))
+            Text("Details", style = MaterialTheme.typography.labelLarge, color = c.ink, modifier = Modifier.clip(CircleShape)
+                .background(if (c.dark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.6f))
+                .border(1.dp, if (c.dark) Color.White.copy(alpha = 0.3f) else Color.Black.copy(alpha = 0.2f), CircleShape).padding(horizontal = 12.dp, vertical = 5.dp))
+        }
+        Text(s.syncedAt?.let { "Last sync ${it.atZone(vm.time.zone).format(syncFmt)}" } ?: "Never synced", style = MaterialTheme.typography.bodyMedium, color = c.ink)
+        s.semester?.let { Text(it.name, style = MaterialTheme.typography.bodyMedium, color = c.inkSoft) }
+        Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            GlassButton("Sync now", true, Modifier.weight(1f)) { onConnect(s.semester?.id, false) }
+            GlassButton("Full refresh", false, Modifier.weight(1f)) { onConnect(s.semester?.id, true) }
         }
     }
     if (details) SyncDetailsDialog(vm, s, onConnect) { details = false }
+}
+
+@Composable private fun GlassButton(label: String, primary: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val c = Hub.colors
+    val shape = RoundedCornerShape(14.dp)
+    Box(modifier.height(46.dp).clip(shape).background(if (primary) (if (c.dark) GlassBlue else Color(0xFF2E2BFF)).copy(alpha = 0.9f) else if (c.dark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.6f))
+        .border(1.dp, if (primary || c.dark) Color.White.copy(alpha = 0.32f) else Color.Black.copy(alpha = 0.18f), shape)
+        .clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
+        Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = if (primary) Color.White else c.ink, maxLines = 1)
+    }
 }
 
 @Composable private fun SyncDetailsDialog(vm: CollegeViewModel, s: CollegeSnapshot, onConnect: (String?, Boolean) -> Unit, onClose: () -> Unit) {

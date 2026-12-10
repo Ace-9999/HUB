@@ -733,3 +733,16 @@ the explanation and Disconnect moved into a popup that opens when the card is ta
 
 Tests: not run, by the owner's request. Installed on the CPH2661 and checked by screenshot.
 Pending: open the sync details popup on the device.
+
+
+### 2026-12-10 - College tiles in liquid glass
+
+The six College tiles (Attendance, Calendar, Marks, Exams, CGPA, Grades) and the Portal sync
+card are now frosted translucent glass instead of pastel colours. They have a white-tinted fill,
+a thin bright rim, a soft top-left sheen and glass icon chips. A faint blue and teal glow sits
+behind them. Sync now is the blue accent and Full refresh is glass. The design was approved by
+the owner from a canvas mockup first. Elevation shadows were left off because they show
+through the translucent fill.
+
+Tests: not run, by the owner's request. Installed on the CPH2661 and checked in dark theme.
+Pending: light-theme look on the device.
