@@ -44,7 +44,6 @@ import dev.personalhub.app.signals.StepHistory
 import dev.personalhub.app.signals.StepLog
 import dev.personalhub.app.signals.Steps
 import dev.personalhub.app.signals.Sun
-import dev.personalhub.app.signals.Unlocks
 import dev.personalhub.app.signals.formatDistance
 import dev.personalhub.college.api.CalendarKind
 import dev.personalhub.college.api.noClassesOn
@@ -89,14 +88,14 @@ import java.util.Locale
     val classes = if (c.snapshot.noClassesOn(today)) 0 else c.snapshot.meetingsOn(today.dayOfWeek).size
     val tasksLeft = agenda(f.snapshot, today).filter { it.kind == SectionKind.OVERDUE || it.kind == SectionKind.TODAY }.sumOf { it.items.size }
     val screen = u.today?.time() ?: Duration.ZERO
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Glance(if (holiday) "🎉" else "📚", if (holiday) "Off" else "$classes", if (holiday) "holiday" else "classes", Hub.colors.cyan, Modifier.weight(1f), openCollege)
-        Glance(if (tasksLeft == 0) "✅" else "📝", "$tasksLeft", "tasks left", Hub.colors.lime, Modifier.weight(1f), openTasks)
-        Glance("📱", short(screen), "scrolling today", Hub.colors.lavender, Modifier.weight(1f), openUsage)
-    }
+    // Steps on the left; classes, tasks and scrolling stacked on the right. The steps bars stretch to match.
     Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         StepsTile(app, Modifier.weight(2f).fillMaxHeight(), openSettings)
-        UnlocksTile(Modifier.weight(1f).fillMaxHeight())
+        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Glance(if (holiday) "🎉" else "📚", if (holiday) "Off" else "$classes", if (holiday) "holiday" else "classes", Hub.colors.cyan, Modifier.fillMaxWidth().weight(1f), openCollege)
+            Glance(if (tasksLeft == 0) "✅" else "📝", "$tasksLeft", "tasks left", Hub.colors.lime, Modifier.fillMaxWidth().weight(1f), openTasks)
+            Glance("📱", short(screen), "scrolling today", Hub.colors.lavender, Modifier.fillMaxWidth().weight(1f), openUsage)
+        }
     }
 }
 
@@ -150,7 +149,7 @@ import java.util.Locale
                     androidx.compose.material3.Icon(HubIcons.Walk, null, Modifier.size(28.dp), tint = cardInk)
                 }
             }
-            StepWeek(week, today, goal)
+            StepWeek(week, today, goal, Modifier.weight(1f))
         }
     }
 }
@@ -184,20 +183,20 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.hatch(gap: Float = 
 }
 
 /** "Progress" panel: Monday to Sunday bars filled toward the goal, with the week's average share of the goal. */
-@Composable private fun StepWeek(week: List<Pair<LocalDate, Long>>, today: LocalDate, goal: Int) {
-    HubSurface(Modifier.fillMaxWidth(), color = StepPanel, radius = 18.dp, shadow = 0.dp, stroke = 0.dp) {
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+@Composable private fun StepWeek(week: List<Pair<LocalDate, Long>>, today: LocalDate, goal: Int, modifier: Modifier = Modifier) {
+    HubSurface(modifier.fillMaxWidth(), color = StepPanel, radius = 18.dp, shadow = 0.dp, stroke = 0.dp) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Progress", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium, color = Color.White, modifier = Modifier.weight(1f))
                 Text("${StepHistory.weekPercent(week, today, goal)}%", style = MaterialTheme.typography.titleSmall, color = StepMuted)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 week.forEach { (day, n) ->
-                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(day.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, Locale.ENGLISH), fontSize = 10.sp,
                             color = StepMuted, maxLines = 1, softWrap = false)
                         val frac = if (goal > 0) (n / goal.toFloat()).coerceIn(0f, 1f) else 0f
-                        Box(Modifier.fillMaxWidth(0.6f).height(30.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(5.dp))
+                        Box(Modifier.fillMaxWidth(0.6f).weight(1f).heightIn(min = 30.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(5.dp))
                             .drawBehind { hatch(5.dp.toPx()) }, contentAlignment = Alignment.BottomCenter) {
                             if (n > 0) Box(Modifier.fillMaxWidth().fillMaxHeight(frac.coerceAtLeast(0.06f)).background(StepAccent, androidx.compose.foundation.shape.RoundedCornerShape(5.dp)))
                             else Box(Modifier.fillMaxWidth().height(3.dp).background(StepMuted.copy(alpha = 0.6f)))
@@ -207,23 +206,6 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.hatch(gap: Float = 
                     }
                 }
             }
-        }
-    }
-}
-
-/** Lock-screen unlocks since midnight (needs "Usage access"; the tile opens that setting until it is granted). */
-@Composable private fun UnlocksTile(modifier: Modifier) {
-    val context = LocalContext.current
-    var count by remember { mutableStateOf<Int?>(null) }
-    val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    LaunchedEffect(state) {
-        if (state == Lifecycle.State.RESUMED) while (true) { count = withContext(Dispatchers.IO) { Unlocks.today(context) }; delay(60_000) }
-    }
-    Glance("🔓", count?.toString() ?: "Allow", if (count == null) "unlock count" else "unlocks today", Hub.colors.cyan, modifier) {
-        if (count == null) {
-            val pkg = android.net.Uri.parse("package:${context.packageName}")
-            runCatching { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, pkg)) }
-                .recoverCatching { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
         }
     }
 }

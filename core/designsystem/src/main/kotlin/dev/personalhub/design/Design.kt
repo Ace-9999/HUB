@@ -343,7 +343,7 @@ enum class ButtonTone { Primary, Plain, Danger, Mint }
 
 data class NavItem(val id: String, val label: String, val icon: ImageVector)
 /** Floating capsule tab bar: inset from the screen edges above the system bar, thin rim, icon over label;
- *  the selected tab is tinted (lime in dark theme, ink in light) and the rest are soft. Content scrolls behind it. */
+ *  the selected tab is tinted cool blue and the rest are soft. Content scrolls behind it. */
 @Composable fun HubBottomBar(items: List<NavItem>, selected: String?, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
     val c = Hub.colors
     val shape = RoundedCornerShape(50)
@@ -354,7 +354,7 @@ data class NavItem(val id: String, val label: String, val icon: ImageVector)
             .border(1.dp, c.inkSoft.copy(alpha = 0.35f), shape).padding(horizontal = 6.dp, vertical = 6.dp)) {
             items.forEach { item ->
                 val on = item.id == selected
-                val tint by animateColorAsState(if (on) (if (c.dark) c.lime else c.ink) else if (c.dark) c.ink else c.inkSoft, tween(220), label = "nav")
+                val tint by animateColorAsState(if (on) (if (c.dark) Color(0xFF5560FF) else Color(0xFF2E2BFF)) else if (c.dark) c.ink else c.inkSoft, tween(220), label = "nav")
                 val iconScale by animateFloatAsState(if (on) 1.1f else 1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "navIcon")
                 Column(Modifier.weight(1f).clip(shape).clickable(role = Role.Tab, onClickLabel = item.label) { onSelect(item.id) }.padding(vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {

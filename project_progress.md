@@ -711,3 +711,13 @@ bar were moved up so nothing is hidden.
 PASS: full unit suite, lint, `connectedFast` build; installed on the CPH2661 and checked by
 screenshot (Today scrolled top and bottom, dark theme). Pending: light-theme look, and
 running ShellTest (instrumented) against the new bar.
+
+
+### 2026-12-10 - Blue nav highlight; Today tiles stacked beside steps
+
+The selected nav tab is tinted cool blue instead of lime. On Today, the Unlocks tile was
+removed; classes, tasks left and scrolling today now stack on the right of the steps card,
+and the steps card's progress bars stretch to match their height.
+
+Tests: not run, by the owner's request (small visual changes). Build installed on the
+CPH2661 and checked by screenshot (dark theme).
