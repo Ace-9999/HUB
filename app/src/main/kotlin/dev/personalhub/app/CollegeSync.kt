@@ -36,6 +36,7 @@ import dev.personalhub.vtop.VtopDiagnostics
 import dev.personalhub.vtop.VtopSyncView
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlin.coroutines.resume
 
 /** The device's saved VTOP login (COL-01/02), observable by Compose. Credentials stay in [RememberedLogin]. */
 class VtopAccount(context: Context) {
@@ -142,9 +143,9 @@ class CollegeSync(private val activity: MainActivity, private val app: PersonalH
                 val names = runCatching { app.college.snapshots.first().semesters }.getOrDefault(emptyList())
                 if (portal !== view) return@launch
                 view.sync(request.semester, request.full, request.mode, names) { outcome ->
-                    close(view)
-                    save(outcome, request)
                     if (BuildConfig.DEBUG) VtopDiagnostics.last?.chunked(900)?.forEachIndexed { i, part -> Log.i(TAG, "structure[$i]: $part") }
+                    if (request.mode == SyncMode.ALL && outcome is SyncOutcome.Success) syncAll(view, outcome, request)
+                    else { close(view); save(outcome, request) }
                 }
             }
         }
@@ -174,38 +175,80 @@ class CollegeSync(private val activity: MainActivity, private val app: PersonalH
         show(SyncUi.Failed("VTOP didn't accept your saved login. Update it to keep syncing.", request, listOf(SyncFix.UPDATE_LOGIN)))
 
     private fun save(outcome: SyncOutcome, request: SyncRequest) {
-        val retry = listOf(SyncFix.RETRY)
         when (outcome) {
-            is SyncOutcome.Failure -> show(SyncUi.Failed(outcome.reason, request, retry))
-            is SyncOutcome.Marks -> app.scope.launch {
-                val before = runCatching { app.college.snapshots.first() }.getOrNull()
-                runCatching { app.college.saveMarks(outcome.semester, outcome.marks, java.time.Instant.now()) }.onSuccess {
-                    before?.let { b -> runCatching { CollegeNotices.afterMarksSync(app, b, outcome.semester, outcome.marks) } }
-                    show(SyncUi.Done("Marks updated · ${outcome.semester.name}"))
-                }.onFailure { show(SyncUi.Failed("Couldn't save on this device. Previously saved marks are unchanged.", request, retry)) }
-            }
-            is SyncOutcome.Biometric -> app.scope.launch {
-                runCatching { app.college.saveBiometric(outcome.log) }.onSuccess {
-                    val note = outcome.log.note
-                    show(if (note == null) SyncUi.Done("Biometric updated · ${outcome.log.rows.size} entries") else SyncUi.Failed(note, request))
-                }.onFailure { show(SyncUi.Failed("Couldn't save on this device.", request, retry)) }
-            }
-            is SyncOutcome.Success -> app.scope.launch {
-                val before = runCatching { app.college.snapshots.first() }.getOrNull()
-                runCatching { app.college.save(outcome.import) }.onSuccess {
-                    before?.let { b -> runCatching { CollegeNotices.afterSync(app, b, outcome.import) } }
-                    runCatching { CollegeNotices.scheduleClassAlert(app) }
-                    val s = outcome.import
-                    val failed = s.statuses.filter { it.state == ImportState.FAILED }.map { it.dataset.label }
-                    show(when {
-                        s.statuses.none { it.state == ImportState.OK } -> SyncUi.Failed("Nothing new could be read for ${s.semester.name}.", request, retry)
-                        failed.isEmpty() -> SyncUi.Done("College synced · ${s.semester.name}")
-                        else -> SyncUi.Done("Synced ${s.semester.name} · ${failed.joinToString()} didn't load")
-                    })
-                    if (BuildConfig.DEBUG) Log.i(TAG, "sync statuses: " + s.statuses.joinToString { "${it.dataset}=${it.state}/${it.rows}" } + " meetings=${s.meetings.size} cgpaFound=${s.summary?.cgpa != null}")
-                }.onFailure { show(SyncUi.Failed("Couldn't save on this device. Previously saved data is unchanged.", request, retry)) }
+            is SyncOutcome.Failure -> show(SyncUi.Failed(outcome.reason, request, listOf(SyncFix.RETRY)))
+            is SyncOutcome.Marks -> app.scope.launch { show(saveMarks(outcome, request)) }
+            is SyncOutcome.Biometric -> app.scope.launch { show(saveBiometric(outcome, request)) }
+            is SyncOutcome.Success -> app.scope.launch { show(saveImport(outcome, request)) }
+        }
+    }
+
+    /**
+     * Sync now: after the main import, the same signed-in session also downloads the previous semester's marks and
+     * Biometric Info, so one tap refreshes everything. An extra that fails leaves its saved data unchanged and is
+     * named in the finished message; it never undoes the main import.
+     */
+    private fun syncAll(view: VtopSyncView, main: SyncOutcome.Success, request: SyncRequest) = app.scope.launch {
+        val result = saveImport(main, request)
+        if (result is SyncUi.Failed) { close(view); show(result); return@launch }
+        val import = main.import
+        val missed = mutableListOf<String>()
+        dev.personalhub.college.api.previousSemester(import.semesters, import.semester)?.let { prev ->
+            when (val m = extra(view, prev.id, SyncMode.MARKS, import.semesters)) {
+                is SyncOutcome.Marks -> if (saveMarks(m, request) is SyncUi.Failed) missed += "${prev.name} marks"
+                else -> missed += "${prev.name} marks"
             }
         }
+        when (val b = extra(view, null, SyncMode.BIOMETRIC, import.semesters)) {
+            // An unrecognised page comes back as an empty log with a note: keep the saved log instead of wiping it.
+            is SyncOutcome.Biometric -> if (b.log.note != null || saveBiometric(b, request) is SyncUi.Failed) missed += "Biometric"
+            else -> missed += "Biometric"
+        }
+        close(view)
+        val failed = import.statuses.filter { it.state == ImportState.FAILED }.map { it.dataset.label } + missed
+        show(if (missed.isEmpty()) result else SyncUi.Done("Synced ${import.semester.name} · ${failed.joinToString()} didn't load"))
+    }
+
+    /** Runs one more portal read in the already signed-in view; null if the view went away or the portal never answered. */
+    private suspend fun extra(view: VtopSyncView, semester: String?, mode: SyncMode, names: List<dev.personalhub.college.api.Semester>): SyncOutcome? =
+        kotlinx.coroutines.withTimeoutOrNull(320_000) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                if (portal !== view) return@withContext null
+                kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+                    view.sync(semester, false, mode, names) { outcome -> if (cont.isActive) cont.resume(outcome) }
+                }
+            }
+        }
+
+    private suspend fun saveMarks(outcome: SyncOutcome.Marks, request: SyncRequest): SyncUi {
+        val before = runCatching { app.college.snapshots.first() }.getOrNull()
+        return runCatching { app.college.saveMarks(outcome.semester, outcome.marks, java.time.Instant.now()) }.fold({
+            before?.let { b -> runCatching { CollegeNotices.afterMarksSync(app, b, outcome.semester, outcome.marks) } }
+            SyncUi.Done("Marks updated · ${outcome.semester.name}")
+        }, { SyncUi.Failed("Couldn't save on this device. Previously saved marks are unchanged.", request, listOf(SyncFix.RETRY)) })
+    }
+
+    private suspend fun saveBiometric(outcome: SyncOutcome.Biometric, request: SyncRequest): SyncUi =
+        runCatching { app.college.saveBiometric(outcome.log) }.fold({
+            val note = outcome.log.note
+            if (note == null) SyncUi.Done("Biometric updated · ${outcome.log.rows.size} entries") else SyncUi.Failed(note, request)
+        }, { SyncUi.Failed("Couldn't save on this device.", request, listOf(SyncFix.RETRY)) })
+
+    private suspend fun saveImport(outcome: SyncOutcome.Success, request: SyncRequest): SyncUi {
+        val retry = listOf(SyncFix.RETRY)
+        val before = runCatching { app.college.snapshots.first() }.getOrNull()
+        return runCatching { app.college.save(outcome.import) }.fold({
+            before?.let { b -> runCatching { CollegeNotices.afterSync(app, b, outcome.import) } }
+            runCatching { CollegeNotices.scheduleClassAlert(app) }
+            val s = outcome.import
+            val failed = s.statuses.filter { it.state == ImportState.FAILED }.map { it.dataset.label }
+            if (BuildConfig.DEBUG) Log.i(TAG, "sync statuses: " + s.statuses.joinToString { "${it.dataset}=${it.state}/${it.rows}" } + " meetings=${s.meetings.size} cgpaFound=${s.summary?.cgpa != null}")
+            when {
+                s.statuses.none { it.state == ImportState.OK } -> SyncUi.Failed("Nothing new could be read for ${s.semester.name}.", request, retry)
+                failed.isEmpty() -> SyncUi.Done("College synced · ${s.semester.name}")
+                else -> SyncUi.Done("Synced ${s.semester.name} · ${failed.joinToString()} didn't load")
+            }
+        }, { SyncUi.Failed("Couldn't save on this device. Previously saved data is unchanged.", request, retry) })
     }
 
     /** Thread-safe state change; a finished sync clears itself after a few seconds. */

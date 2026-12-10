@@ -166,7 +166,7 @@ private val palette @Composable get() = listOf(Hub.colors.lime, Hub.colors.mint,
             HubButton(if (confirm) "Confirm" else "Disconnect", { if (confirm) vm.disconnect { dev.personalhub.feature.college.SessionHooks.clear() } else confirm = true }, tone = ButtonTone.Danger)
         }
         HubButton("Full refresh", { onConnect(s.semester?.id, true) }, tone = ButtonTone.Plain, compact = true, icon = HubIcons.Sync)
-        Text("Sync now refreshes timetable, attendance, marks and exams. Grade history and the academic calendar refresh on semester change or Full refresh.",
+        Text("Sync now refreshes timetable, attendance, marks (this and last semester), Biometric Info and exams. Grade history and the academic calendar refresh on semester change or Full refresh.",
             style = MaterialTheme.typography.bodySmall, color = Hub.colors.inkSoft)
         if (confirm) Text("Disconnect deletes saved academic data from this device, signs the portal session out and forgets your saved VTOP login.", style = MaterialTheme.typography.bodySmall, color = Hub.colors.danger)
     }

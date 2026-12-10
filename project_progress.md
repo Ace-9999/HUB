@@ -630,3 +630,44 @@ build. College connect and disconnect text now matches this behaviour.
 Evidence: `docs/evidence/I02/checks.md`. Pending on the owner's phone: live
 expiry, sign-in and sync through the top bar, wrong-password banner, captcha
 fallback, forget and disconnect.
+
+### Today: steps ring, unlocks, sunrise/sunset (owner request) — 10 December 2026
+
+Today's glance grid drops the habits, workouts-7d and day-streak tiles. The second row
+is now a two-tile **steps today** ring that fills toward the daily goal, with distance
+walked below it, plus an **unlocks today** tile. A sunrise or sunset line, whichever
+comes next, sits under the greeting. **Settings → Steps** sets the daily goal (default
+8,000) and the stride length (default 75 cm) used for distance.
+
+Sources (all on-device, nothing leaves the phone):
+- Steps come from the hardware step counter (`ACTIVITY_RECOGNITION`), with a midnight
+  baseline (`StepLog`). A 15-minute WorkManager sampler tracks day boundaries and
+  reboots while the app is closed.
+- Unlocks are `KEYGUARD_HIDDEN` usage events since midnight. They need the "Usage
+  access" special permission; the tile opens that setting.
+- Sunrise and sunset use the offline sunrise equation and a saved approximate place
+  (coarse location, rounded to ~1 km).
+
+The phone survey for this request found no barometer or heart-rate sensor. Health
+Connect is empty, and Maps Timeline is not readable by other apps.
+
+PASS: StepLogTest 6/6, SunTest 4/4, full unit suite, lint, `connectedFast` build;
+installed on the OnePlus CPH2661 (API 36) and layout checked by screenshot.
+Pending on the owner's phone: grant activity, usage access and location; check the
+count against the phone's own pedometer for a day; confirm midnight rollover and
+counting after a reboot.
+
+### Sync now also fetches last semester's marks and Biometric Info (COL-02) — 10 December 2026
+
+After a successful main sync (Sync now, Full refresh or a semester change), the same
+signed-in portal session also downloads the previous semester's marks, then Biometric
+Info, and shows one finished message. A failed extra names itself ("Winter Semester
+2025-26 marks didn't load") and keeps that saved data unchanged. An unrecognised
+Biometric page no longer wipes the saved log during this combined sync. The previous
+semester is the largest date-ordered VTOP id below the current one
+(`previousSemester`); other id shapes fall back to the portal's list order.
+The separate Sync marks and Biometric buttons are unchanged.
+
+PASS: PreviousSemesterTest 4/4, full unit suite, lint, build. Pending on the owner's
+phone: one live Sync now that shows the previous semester's marks and the
+biometric log updated.

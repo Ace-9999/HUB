@@ -26,6 +26,9 @@ Purpose comments in source and the progress log describe responsibilities.
 | `app/src/main/kotlin/dev/personalhub/app/MainActivity.kt` | Source/config/schema |
 | `app/src/main/kotlin/dev/personalhub/app/PersonalHubApplication.kt` | Source/config/schema |
 | `app/src/main/kotlin/dev/personalhub/app/Reminders.kt` | Source/config/schema |
+| `app/src/main/kotlin/dev/personalhub/app/signals/Signals.kt` | Source/config/schema |
+| `app/src/main/kotlin/dev/personalhub/app/signals/StepLog.kt` | Source/config/schema |
+| `app/src/main/kotlin/dev/personalhub/app/signals/Sun.kt` | Source/config/schema |
 | `app/src/main/kotlin/dev/personalhub/app/TodayWidgets.kt` | Source/config/schema |
 | `app/src/main/kotlin/dev/personalhub/app/VtopLogin.kt` | Source/config/schema |
 | `app/src/main/res/drawable/ic_launcher_background.xml` | Source/config/schema |
@@ -43,6 +46,8 @@ Purpose comments in source and the progress log describe responsibilities.
 | `app/src/portalProbe/kotlin/dev/personalhub/app/PublicPortalProbeTest.kt` | Source/config/schema |
 | `app/src/test/kotlin/dev/personalhub/app/BackupCodecTest.kt` | Test |
 | `app/src/test/kotlin/dev/personalhub/app/RemindersTest.kt` | Test |
+| `app/src/test/kotlin/dev/personalhub/app/signals/SignalsTest.kt` | Test |
+| `college/api/src/test/kotlin/dev/personalhub/college/api/PreviousSemesterTest.kt` | Test |
 | `core/designsystem/build.gradle.kts` | Source/config/schema |
 | `core/designsystem/src/main/assets/licenses/ArchivoBlack-OFL.txt` | Source/config/schema |
 | `core/designsystem/src/main/assets/licenses/SpaceGrotesk-OFL.txt` | Source/config/schema |

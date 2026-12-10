@@ -213,3 +213,15 @@ fun newMarks(before: CollegeSnapshot, after: CollegeImport): List<MarkComponent>
     val old = before.marks.associateBy { Triple(it.courseCode, it.courseType, it.title) }
     return after.marks.filter { m -> m.scored != null && old[Triple(m.courseCode, m.courseType, m.title)]?.scored != m.scored }
 }
+
+/**
+ * The semester before [current]. VTOP ids sort by date ("CH20252605" Winter 2025-26 < "CH20262701" Fall 2026-27), so it is
+ * the largest id below the current one; ids of any other shape fall back to the portal's newest-first list order.
+ */
+fun previousSemester(semesters: List<Semester>, current: Semester): Semester? {
+    val dated = Regex("[A-Za-z]*\\d{6,}")
+    if (semesters.all { it.id.matches(dated) } && current.id.matches(dated))
+        return semesters.filter { it.id.length == current.id.length && it.id < current.id }.maxByOrNull { it.id }
+    val i = semesters.indexOfFirst { it.id == current.id }
+    return if (i >= 0) semesters.getOrNull(i + 1) else null
+}
