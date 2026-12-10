@@ -68,3 +68,22 @@ class SunTest {
         assertTrue(night.sunrise); assertEquals(LocalDate.of(2026, 12, 11), night.at.atZone(z).toLocalDate())
     }
 }
+
+class StepHistoryTest {
+    private val thu = LocalDate.of(2026, 12, 10)
+
+    @Test fun roundTripsAndDropsOldDays() {
+        val old = mapOf(thu.minusDays(20) to 9L, thu.minusDays(1) to 5_872L)
+        val days = StepHistory.with(old, StepLog(thu, 0, 2_561))
+        assertEquals(mapOf(thu.minusDays(1) to 5_872L, thu to 2_561L), StepHistory.decode(StepHistory.encode(days)))
+        assertEquals(emptyMap<LocalDate, Long>(), StepHistory.decode("junk;x=1"))
+    }
+
+    @Test fun weekRunsMondayToSundayWithLiveToday() {
+        val week = StepHistory.week(mapOf(thu.minusDays(3) to 6_121L, thu to 10L, thu.plusDays(1) to 99L), thu, 2_561)
+        assertEquals(LocalDate.of(2026, 12, 7), week.first().first)
+        assertEquals(listOf(6_121L, 0L, 0L, 2_561L, 0L, 0L, 0L), week.map { it.second })
+        // Mon capped at 100%, Tue/Wed 0, Thu 2561/6000 -> (6000+2561)/24000 = 35%.
+        assertEquals(35, StepHistory.weekPercent(week, thu, 6_000))
+    }
+}

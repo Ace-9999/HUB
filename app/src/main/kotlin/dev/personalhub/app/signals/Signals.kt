@@ -41,6 +41,10 @@ object Steps {
     private val baseKey = longPreferencesKey("stepBase")
     private val lastKey = longPreferencesKey("stepLast")
     private val carriedKey = longPreferencesKey("stepCarried")
+    private val historyKey = stringPreferencesKey("stepHistory")
+
+    /** Saved daily totals for the last two weeks. */
+    fun history(context: Context): Flow<Map<LocalDate, Long>> = context.signals.data.map { StepHistory.decode(it[historyKey]) }
 
     fun granted(context: Context) = context.checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
     fun available(context: Context) = (context.getSystemService(SensorManager::class.java))?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) != null
@@ -56,6 +60,10 @@ object Steps {
             val old = p[dayKey]?.let { StepLog(LocalDate.parse(it), p[baseKey] ?: 0, p[lastKey] ?: 0, p[carriedKey] ?: 0) }
             val log = StepLog.of(old, reading, today)
             p[dayKey] = log.day.toString(); p[baseKey] = log.base; p[lastKey] = log.last; p[carriedKey] = log.carried
+            // Close out the previous day at its last total, then keep today's running total.
+            var days = StepHistory.decode(p[historyKey])
+            if (old != null && old.day != log.day) days = StepHistory.with(days, old)
+            p[historyKey] = StepHistory.encode(StepHistory.with(days, log))
             out = log
         }
         return out!!

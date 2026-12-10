@@ -686,3 +686,15 @@ PASS: StickyNotesTest 2/2, full unit suite, lint, `connectedFast` build; install
 the CPH2661. Pending: the phone was locked (PIN), so the look and flick gesture are
 not yet checked on the device. Also check that a sideways flick on a note doesn't
 switch app tabs.
+
+### 2026-12-10 - Today: steps card redesign with weekly progress
+
+The steps tile on Today is now a dark card: the goal and today's count on the left, with
+distance walked under the count, and a thick orange ring with a walking icon over a hatched
+track. A "Progress" panel below shows Monday-to-Sunday bars filled toward the goal, with the
+week's average share of the goal. Daily totals are now kept for 14 days (`StepHistory`),
+stored in the same local DataStore; days before this build show 0. Unlocks stays to the right.
+
+PASS: StepHistoryTest 2/2, full unit suite, lint, `connectedFast` build; installed on the
+CPH2661 and checked by screenshot (labels fit, card shortened on request). Pending: confirm
+the previous day's bar fills correctly after midnight.

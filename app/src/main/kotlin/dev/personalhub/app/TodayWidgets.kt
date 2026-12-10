@@ -20,21 +20,27 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.background
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import dev.personalhub.app.signals.Place
+import dev.personalhub.app.signals.StepHistory
 import dev.personalhub.app.signals.StepLog
 import dev.personalhub.app.signals.Steps
 import dev.personalhub.app.signals.Sun
@@ -120,43 +126,88 @@ import java.util.Locale
         sm.registerListener(listener, sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER), SensorManager.SENSOR_DELAY_NORMAL)
         onDispose { sm.unregisterListener(listener); live?.let { v -> app.scope.launch { Steps.record(context, v, LocalDate.now()) } } }
     }
+    val history by remember { Steps.history(context) }.collectAsStateWithLifecycle(emptyMap())
     val steps = live?.let { StepLog.of(saved, it, today).steps } ?: saved?.takeIf { it.day == today }?.steps ?: 0L
     val ready = granted && hasSensor
-    HubSurface(modifier, radius = 16.dp, shadow = 3.dp, onClickLabel = if (ready) "Step goal settings" else "Allow step counting",
+    val week = StepHistory.week(history, today, if (ready) steps else 0)
+    val cardInk = Color.White
+    HubSurface(modifier, color = StepCard, radius = 24.dp, shadow = 3.dp, onClickLabel = if (ready) "Step goal settings" else "Allow step counting",
         onClick = { if (ready) openSettings() else if (hasSensor) ask.launch(Manifest.permission.ACTIVITY_RECOGNITION) }) {
-        Column(Modifier.fillMaxSize().padding(vertical = 12.dp, horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
-            Box(Modifier.size(132.dp), contentAlignment = Alignment.Center) {
-                StepRing(if (goal > 0) steps / goal.toFloat() else 0f, Modifier.fillMaxSize())
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("👟", style = MaterialTheme.typography.titleLarge)
-                    Text(if (ready) "%,d".format(steps) else "–", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Hub.colors.ink, maxLines = 1, softWrap = false)
-                    Text(when { !hasSensor -> "no sensor"; !granted -> "tap to count"; else -> "of %,d".format(goal) },
-                        style = MaterialTheme.typography.labelSmall, color = Hub.colors.inkSoft, maxLines = 1)
+        Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.height(96.dp).padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).fillMaxHeight().padding(vertical = 4.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                    Text("Steps", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, color = cardInk)
+                    Column {
+                        Text(when { !hasSensor -> "no sensor"; !granted -> "tap to count"; else -> "%,d".format(goal) },
+                            style = MaterialTheme.typography.titleSmall, color = StepMuted, maxLines = 1)
+                        Text(if (ready) "%,d".format(steps) else "–", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
+                            color = cardInk, maxLines = 1, softWrap = false)
+                        Text("📍 ${formatDistance(if (ready) steps else 0, stride)}", style = MaterialTheme.typography.labelMedium, color = StepMuted, maxLines = 1, softWrap = false)
+                    }
+                }
+                Box(Modifier.size(92.dp), contentAlignment = Alignment.Center) {
+                    StepRing(if (goal > 0) steps / goal.toFloat() else 0f, Modifier.fillMaxSize())
+                    androidx.compose.material3.Icon(HubIcons.Walk, null, Modifier.size(28.dp), tint = cardInk)
                 }
             }
-            Text("📍 ${formatDistance(if (ready) steps else 0, stride)} walked", style = MaterialTheme.typography.labelLarge, color = Hub.colors.ink, maxLines = 1)
+            StepWeek(week, today, goal)
         }
     }
 }
 
-/** Outlined capsule ring in the sticker style; lime while short of the goal, mint once reached. */
+private val StepCard = Color(0xFF141414)
+private val StepPanel = Color(0xFF242424)
+private val StepAccent = Color(0xFFFF7A50)
+private val StepMuted = Color(0xFF8C8C8C)
+private val StepHatch = Color(0xFF4A4A4A)
+
+/** Steep "/" hatching across the whole draw area, used for the unfilled part of the ring and the bars. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.hatch(gap: Float = 7.dp.toPx()) {
+    val lean = size.height * 0.36f
+    var x = -lean
+    while (x < size.width + lean) { drawLine(StepHatch, Offset(x, size.height), Offset(x + lean, 0f), 1.dp.toPx()); x += gap }
+}
+
+/** Thick orange arc from 12 o'clock toward the goal over a hatched track. */
 @Composable private fun StepRing(fraction: Float, modifier: Modifier) {
-    val c = Hub.colors
     val f by animateFloatAsState(fraction.coerceIn(0f, 1f), tween(600), label = "steps")
-    val fill = if (fraction >= 1f) c.mint else c.lime
     Canvas(modifier) {
-        val w = 14.dp.toPx(); val edge = 1.5.dp.toPx()
-        val inset = w / 2 + edge
-        val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
-        val topLeft = Offset(inset, inset)
-        drawArc(c.raised, 0f, 360f, false, topLeft, arcSize, style = Stroke(w))
-        if (f > 0f) {
-            drawArc(c.outline, -90f, 360f * f, false, topLeft, arcSize, style = Stroke(w + edge * 2, cap = StrokeCap.Round))
-            drawArc(fill, -90f, 360f * f, false, topLeft, arcSize, style = Stroke(w, cap = StrokeCap.Round))
+        val w = 13.dp.toPx()
+        val track = androidx.compose.ui.graphics.Path().apply {
+            fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
+            addOval(androidx.compose.ui.geometry.Rect(Offset.Zero, size))
+            addOval(androidx.compose.ui.geometry.Rect(Offset(w, w), Size(size.width - w * 2, size.height - w * 2)))
         }
-        val r = size.minDimension / 2
-        drawCircle(c.outline, r - edge / 2, style = Stroke(edge))
-        drawCircle(c.outline, r - edge * 1.5f - w, style = Stroke(edge))
+        clipPath(track) { hatch(5.dp.toPx()) }
+        if (f > 0f) drawArc(StepAccent, -90f, 360f * f, false, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), style = Stroke(w, cap = StrokeCap.Round))
+    }
+}
+
+/** "Progress" panel: Monday to Sunday bars filled toward the goal, with the week's average share of the goal. */
+@Composable private fun StepWeek(week: List<Pair<LocalDate, Long>>, today: LocalDate, goal: Int) {
+    HubSurface(Modifier.fillMaxWidth(), color = StepPanel, radius = 18.dp, shadow = 0.dp, stroke = 0.dp) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Progress", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium, color = Color.White, modifier = Modifier.weight(1f))
+                Text("${StepHistory.weekPercent(week, today, goal)}%", style = MaterialTheme.typography.titleSmall, color = StepMuted)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                week.forEach { (day, n) ->
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(day.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, Locale.ENGLISH), fontSize = 10.sp,
+                            color = StepMuted, maxLines = 1, softWrap = false)
+                        val frac = if (goal > 0) (n / goal.toFloat()).coerceIn(0f, 1f) else 0f
+                        Box(Modifier.fillMaxWidth(0.6f).height(30.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(5.dp))
+                            .drawBehind { hatch(5.dp.toPx()) }, contentAlignment = Alignment.BottomCenter) {
+                            if (n > 0) Box(Modifier.fillMaxWidth().fillMaxHeight(frac.coerceAtLeast(0.06f)).background(StepAccent, androidx.compose.foundation.shape.RoundedCornerShape(5.dp)))
+                            else Box(Modifier.fillMaxWidth().height(3.dp).background(StepMuted.copy(alpha = 0.6f)))
+                        }
+                        Text(if (n > 0) "%,d".format(n) else "0", fontSize = 10.sp, fontWeight = if (n > 0) FontWeight.Bold else FontWeight.Normal,
+                            color = if (n > 0) Color.White else StepMuted, maxLines = 1, softWrap = false)
+                    }
+                }
+            }
+        }
     }
 }
 
