@@ -232,16 +232,18 @@ private val tabs = listOf("today", "college", "training", "focus")
                 // Canvas-coloured scrim keeps scrolled content out from under the status bar icons.
                 Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(Hub.colors.canvas).align(Alignment.TopCenter))
                 SyncStatusBar(sync, Modifier.align(Alignment.TopCenter))
-                FocusUndoBar(focus, Modifier.align(Alignment.BottomCenter).padding(horizontal = Hub.ScreenPadding, vertical = 12.dp))
+                FocusUndoBar(focus, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = Hub.ScreenPadding, end = Hub.ScreenPadding, bottom = 96.dp))
+                // Floating capsule; pages scroll underneath it.
+                HubBottomBar(navItems, if (settings || inbox || loginPrompt != null) null else selected, { tab -> if (tab == selected && !settings && !inbox && loginPrompt == null) reselect(tab) else go(tab) },
+                    Modifier.align(Alignment.BottomCenter))
             }
-            HubBottomBar(navItems, if (settings || inbox || loginPrompt != null) null else selected, { tab -> if (tab == selected && !settings && !inbox && loginPrompt == null) reselect(tab) else go(tab) })
         }
     }
 }
 
 /** One scrollable page; each pager page keeps its own scroll position. */
 @Composable private fun PageColumn(scroll: androidx.compose.foundation.ScrollState, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxSize().verticalScroll(scroll).statusBarsPadding().padding(horizontal = Hub.ScreenPadding).padding(top = 12.dp, bottom = 96.dp),
+    Column(Modifier.fillMaxSize().verticalScroll(scroll).statusBarsPadding().navigationBarsPadding().padding(horizontal = Hub.ScreenPadding).padding(top = 12.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
 }
 

@@ -698,3 +698,16 @@ stored in the same local DataStore; days before this build show 0. Unlocks stays
 PASS: StepHistoryTest 2/2, full unit suite, lint, `connectedFast` build; installed on the
 CPH2661 and checked by screenshot (labels fit, card shortened on request). Pending: confirm
 the previous day's bar fills correctly after midnight.
+
+
+### 2026-12-10 - Floating capsule navigation bar
+
+The bottom navigation is now a floating rounded capsule inset from the screen edges, in the
+style of the owner's reference (Apple Music on Android). It has a thin rim, a soft shadow and
+icons over labels, and the selected tab is tinted (lime in dark theme, ink in light). Pages
+scroll behind it and fade into the canvas underneath; page bottom padding and the Focus undo
+bar were moved up so nothing is hidden.
+
+PASS: full unit suite, lint, `connectedFast` build; installed on the CPH2661 and checked by
+screenshot (Today scrolled top and bottom, dark theme). Pending: light-theme look, and
+running ShellTest (instrumented) against the new bar.

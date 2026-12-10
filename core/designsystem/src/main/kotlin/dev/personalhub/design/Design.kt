@@ -20,6 +20,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -340,26 +342,24 @@ enum class ButtonTone { Primary, Plain, Danger, Mint }
 }
 
 data class NavItem(val id: String, val label: String, val icon: ImageVector)
-/** Bottom bar from REF-04: flat surface, top rule, selected icon inside an outlined lime capsule. */
+/** Floating capsule tab bar: inset from the screen edges above the system bar, thin rim, icon over label;
+ *  the selected tab is tinted (lime in dark theme, ink in light) and the rest are soft. Content scrolls behind it. */
 @Composable fun HubBottomBar(items: List<NavItem>, selected: String?, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
     val c = Hub.colors
-    Column(modifier.fillMaxWidth().background(c.surface)) {
-        HubDivider()
-        Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceAround) {
+    val shape = RoundedCornerShape(50)
+    // Fade the page into the canvas under the bar so scrolled content doesn't clash with it.
+    Box(modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(c.canvas.copy(alpha = 0f), c.canvas.copy(alpha = 0.92f), c.canvas)))
+        .navigationBarsPadding().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 8.dp)) {
+        Row(Modifier.fillMaxWidth().shadow(10.dp, shape, ambientColor = c.shadow, spotColor = c.shadow).clip(shape).background(c.surface)
+            .border(1.dp, c.inkSoft.copy(alpha = 0.35f), shape).padding(horizontal = 6.dp, vertical = 6.dp)) {
             items.forEach { item ->
                 val on = item.id == selected
-                Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Tab, onClickLabel = item.label) { onSelect(item.id) }.padding(vertical = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    val shape = RoundedCornerShape(50)
-                    val capsule by animateColorAsState(if (on) c.lime else c.surface, tween(220), label = "nav")
-                    val rim by animateColorAsState(if (on) c.outline else c.surface, tween(220), label = "navRim")
-                    val pad by animateDpAsState(if (on) 18.dp else 12.dp, spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "navPad")
-                    val iconScale by animateFloatAsState(if (on) 1.08f else 1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "navIcon")
-                    Box(Modifier.clip(shape).background(capsule).border(1.5.dp, rim, shape)
-                        .padding(horizontal = pad, vertical = 5.dp)) {
-                        Icon(item.icon, null, tint = if (on) c.onAccent else c.ink, modifier = Modifier.size(22.dp).scale(iconScale))
-                    }
-                    Text(item.label, style = MaterialTheme.typography.labelMedium, color = c.ink, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium)
+                val tint by animateColorAsState(if (on) (if (c.dark) c.lime else c.ink) else if (c.dark) c.ink else c.inkSoft, tween(220), label = "nav")
+                val iconScale by animateFloatAsState(if (on) 1.1f else 1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "navIcon")
+                Column(Modifier.weight(1f).clip(shape).clickable(role = Role.Tab, onClickLabel = item.label) { onSelect(item.id) }.padding(vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Icon(item.icon, null, tint = tint, modifier = Modifier.size(26.dp).scale(iconScale))
+                    Text(item.label, style = MaterialTheme.typography.labelMedium, color = tint, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
                 }
             }
         }
