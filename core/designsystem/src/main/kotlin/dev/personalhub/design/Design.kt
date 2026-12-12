@@ -342,19 +342,26 @@ enum class ButtonTone { Primary, Plain, Danger, Mint }
 }
 
 data class NavItem(val id: String, val label: String, val icon: ImageVector)
+/** Optional colour override for [HubBottomBar], e.g. a tab that draws its own dark page. */
+data class NavStyle(val fade: Color, val bar: Color, val on: Color, val off: Color, val rim: Color)
 /** Floating capsule tab bar: inset from the screen edges above the system bar, thin rim, icon over label;
  *  the selected tab is tinted cool blue and the rest are soft. Content scrolls behind it. */
-@Composable fun HubBottomBar(items: List<NavItem>, selected: String?, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
+@Composable fun HubBottomBar(items: List<NavItem>, selected: String?, onSelect: (String) -> Unit, modifier: Modifier = Modifier, style: NavStyle? = null) {
     val c = Hub.colors
     val shape = RoundedCornerShape(50)
+    val fade by animateColorAsState(style?.fade ?: c.canvas, tween(260), label = "navFade")
+    val bar by animateColorAsState(style?.bar ?: c.surface, tween(260), label = "navBar")
+    val rim by animateColorAsState(style?.rim ?: c.inkSoft.copy(alpha = 0.35f), tween(260), label = "navRim")
     // Fade the page into the canvas under the bar so scrolled content doesn't clash with it.
-    Box(modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(c.canvas.copy(alpha = 0f), c.canvas.copy(alpha = 0.92f), c.canvas)))
+    Box(modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(fade.copy(alpha = 0f), fade.copy(alpha = 0.92f), fade)))
         .navigationBarsPadding().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 8.dp)) {
-        Row(Modifier.fillMaxWidth().shadow(10.dp, shape, ambientColor = c.shadow, spotColor = c.shadow).clip(shape).background(c.surface)
-            .border(1.dp, c.inkSoft.copy(alpha = 0.35f), shape).padding(horizontal = 6.dp, vertical = 6.dp)) {
+        Row(Modifier.fillMaxWidth().shadow(10.dp, shape, ambientColor = c.shadow, spotColor = c.shadow).clip(shape).background(bar)
+            .border(1.dp, rim, shape).padding(horizontal = 6.dp, vertical = 6.dp)) {
             items.forEach { item ->
                 val on = item.id == selected
-                val tint by animateColorAsState(if (on) (if (c.dark) Color(0xFF5560FF) else Color(0xFF2E2BFF)) else if (c.dark) c.ink else c.inkSoft, tween(220), label = "nav")
+                val onTint = style?.on ?: if (c.dark) Color(0xFF5560FF) else Color(0xFF2E2BFF)
+                val offTint = style?.off ?: if (c.dark) c.ink else c.inkSoft
+                val tint by animateColorAsState(if (on) onTint else offTint, tween(220), label = "nav")
                 val iconScale by animateFloatAsState(if (on) 1.1f else 1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "navIcon")
                 Column(Modifier.weight(1f).clip(shape).clickable(role = Role.Tab, onClickLabel = item.label) { onSelect(item.id) }.padding(vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {

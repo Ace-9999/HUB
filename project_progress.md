@@ -746,3 +746,27 @@ through the translucent fill.
 
 Tests: not run, by the owner's request. Installed on the CPH2661 and checked in dark theme.
 Pending: light-theme look on the device.
+
+
+### 2026-12-12 - College tab in the Dusk style
+
+The owner's `ui-screens/Dusk-Widgets.html` mockup is now the College tab. The tab is a navy
+page with a sunset-and-hills sky behind the header that scrolls with the content. It has a slim
+top bar (back, title, home; bell and settings on the overview) and a large hero on every page.
+The overview hero shows the next class, or the day's status. Below it are glass widgets:
+attendance dial with target tick, schedule bars, this week's calendar strip, CGPA, grade history,
+marks and exams. The sync card sits under the widgets. Sub-pages use thin ruled rows,
+segmented tabs and timeline rows. Schedule has a day view and a week grid. Attendance has
+mini bars with a target marker. Calendar has tinted day chips. Exams, Marks, CGPA planner and
+Grade History are restyled the same way. The biometric, sync-details and grade dialogs are
+Dusk sheets. While College shows, the bottom bar takes a navy style (new optional `NavStyle`
+on `HubBottomBar`) and the status-bar icons are light. Data, ViewModel and sync behaviour are
+unchanged. The Today-page college cards keep the existing style.
+
+Code: `feature/college/.../Dusk.kt` (tokens, sky, primitives), `CollegeScreens.kt`
+(`CollegeScreen` replaces `CollegeContent`), `MainActivity.kt`, `Design.kt`.
+
+Tests: not run, by the owner's request. Installed on the CPH2661 and checked by screenshot on
+the overview, Schedule (day and week), Attendance, Calendar, Marks (empty and filled), Exams
+(empty), CGPA, Grade History and the grade dialog.
+Pending: an exams list with papers, the not-connected state, and light system theme.

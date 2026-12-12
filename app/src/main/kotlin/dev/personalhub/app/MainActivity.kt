@@ -194,16 +194,19 @@ private val tabs = listOf("today", "college", "training", "focus")
             Box(Modifier.weight(1f)) {
                 HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !settings && !inbox && !(selected == "college" && collegePage != CollegePage.OVERVIEW) && !(selected == "training" && trainNav.page != dev.personalhub.feature.training.TrainPage.OVERVIEW),
                     beyondViewportPageCount = 0, key = { tabs[it] }) { index ->
+                    // College draws its own full-bleed Dusk page (sky behind the header).
+                    if (tabs[index] == "college") {
+                        val unread = app.inbox.state.collectAsStateWithLifecycle().value.count { !it.read }
+                        CollegeScreen(college, collegePage, { collegePage = it }, connect, partial, scrolls.getValue("college")) {
+                            DuskIconButton(HubIcons.Bell, if (unread > 0) "Notifications, $unread new" else "Notifications", unread, openInbox)
+                            DuskIconButton(HubIcons.Settings, "Settings") { settings = true }
+                        }
+                        return@HorizontalPager
+                    }
                     PageColumn(scrolls.getValue(tabs[index])) {
                         when (tabs[index]) {
                             "today" -> TodayScreen(app, focus, college, training, usage, onSettings = { settings = true }, onInbox = openInbox, openCollege = { collegePage = it; go("college") }, openFocus = { focusTab = it; go("focus") },
                                 openTrain = { trainNav = it; go("training") })
-                            "college" -> AnimatedContent(collegePage, transitionSpec = { subPageTransition(initialState == CollegePage.OVERVIEW) }, label = "college") { page ->
-                                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                                    if (page == CollegePage.OVERVIEW) Header(app, "College", college.state.collectAsStateWithLifecycle().value.snapshot.semester?.name ?: "VTOP · Chennai", openInbox) { settings = true }
-                                    CollegeContent(college, page, { collegePage = it }, connect, partial)
-                                }
-                            }
                             "training" -> {
                                 if (trainNav.page == dev.personalhub.feature.training.TrainPage.OVERVIEW) Header(app, "Train", "Routines & workouts", openInbox) { settings = true }
                                 dev.personalhub.feature.training.TrainingContent(training, trainNav) { trainNav = it }
@@ -230,12 +233,21 @@ private val tabs = listOf("today", "college", "training", "focus")
                     lastPrompt?.let { p -> HubCanvas { PageColumn(rememberScrollState()) { VtopLoginScreen(p, app.vtopAccount, sync) } } }
                 }
                 // Canvas-coloured scrim keeps scrolled content out from under the status bar icons.
-                Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(Hub.colors.canvas).align(Alignment.TopCenter))
+                val duskShown = selected == "college" && !settings && !inbox && loginPrompt == null
+                Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(if (duskShown) Dusk.skyTop else Hub.colors.canvas).align(Alignment.TopCenter))
+                // Dusk is always dark: light status/nav icons while College shows.
+                val barView = androidx.compose.ui.platform.LocalView.current
+                val darkTheme = Hub.colors.dark
+                SideEffect {
+                    (barView.context as? android.app.Activity)?.window?.let { w ->
+                        androidx.core.view.WindowCompat.getInsetsController(w, barView).run { isAppearanceLightStatusBars = !darkTheme && !duskShown; isAppearanceLightNavigationBars = !darkTheme && !duskShown }
+                    }
+                }
                 SyncStatusBar(sync, Modifier.align(Alignment.TopCenter))
                 FocusUndoBar(focus, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = Hub.ScreenPadding, end = Hub.ScreenPadding, bottom = 96.dp))
                 // Floating capsule; pages scroll underneath it.
                 HubBottomBar(navItems, if (settings || inbox || loginPrompt != null) null else selected, { tab -> if (tab == selected && !settings && !inbox && loginPrompt == null) reselect(tab) else go(tab) },
-                    Modifier.align(Alignment.BottomCenter))
+                    Modifier.align(Alignment.BottomCenter), style = if (duskShown) NavStyle(Dusk.bg, Dusk.navBar, Dusk.navOn, Dusk.navOff, androidx.compose.ui.graphics.Color(0x30FFFFFF)) else null)
             }
         }
     }
