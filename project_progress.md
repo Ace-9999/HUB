@@ -770,3 +770,34 @@ Tests: not run, by the owner's request. Installed on the CPH2661 and checked by 
 the overview, Schedule (day and week), Attendance, Calendar, Marks (empty and filled), Exams
 (empty), CGPA, Grade History and the grade dialog.
 Pending: an exams list with papers, the not-connected state, and light system theme.
+
+
+### 2026-12-15 - College tab rebuilt around District's look and feel, and a next class widget
+
+Requirement: COL-02. The owner asked for the College tab to follow the District app's layout,
+motion and touch feel. This replaces the Dusk style. All icons and poster art are drawn in code;
+nothing is copied from District.
+
+- Overview: violet banner whose headline pops in word by word, six category tiles plus the
+  grade planner tile, a snapping carousel of upcoming classes, courses below target, course
+  logos and the sync row.
+- Sub-pages: Schedule (date strip, day list, week grid), Attendance, Calendar, Marks, Exams
+  (tickets), Grade planner and Grade history, with bottom sheets for course, result, biometric
+  and semester/sync details.
+- Feel: spring press with haptics, staggered entrances, a page that steps back behind sheets,
+  and a bottom bar that folds to icons on the way down. It shows only on College; other tabs
+  keep the shared bar, and `NavStyle` is gone.
+- Fix: VTOP attendance rows carry no usable course type, so labs were shown as theory. The
+  component now falls back to the slot (L45) and then the code suffix.
+- Marks no longer shows the total across all courses; each course has its own.
+- Widget: `NextClassWidget` (5x2, resizable) shows the next class, time, room, theory or lab,
+  and attendance. It is drawn as a bitmap by `NextClassTicket.kt`, and tapping opens Schedule.
+  It redraws on data changes, on screen-on and when a class starts or ends while HUB runs,
+  with an exact alarm as backup (new permission `USE_EXACT_ALARM`). Its advice uses 75%.
+
+Tests: not run, by the owner's request. Installed on the CPH2661 and checked by screenshot on
+every College page and the placed widget. Exam tickets were checked with temporary sample
+data, since removed.
+Pending on the device: the widget switching over at the end of a real class, the not-connected
+state, and the widget at other sizes. ColorOS gave the exact alarm a one-hour window, so the
+widget may be late if HUB is not running.

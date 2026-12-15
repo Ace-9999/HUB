@@ -49,6 +49,19 @@ fun dayStatus(s: CollegeSnapshot, now: LocalDateTime, eveningFrom: java.time.Loc
     return if (evening) tomorrowStatus() else DayStatus.DoneToday(tomorrowKind)
 }
 
+/** Classes still to finish from [now] through the next week, in time order; portal holidays are skipped. */
+fun classesAhead(s: CollegeSnapshot, now: LocalDateTime, limit: Int): List<NextClass> {
+    val out = mutableListOf<NextClass>()
+    for (offset in 0L..7L) {
+        val date = now.toLocalDate().plusDays(offset)
+        if (s.noClassesOn(date)) continue
+        s.meetingsOn(date.dayOfWeek).filter { offset > 0 || it.end.isAfter(now.toLocalTime()) }
+            .forEach { m -> out += NextClass(m, date.atTime(m.start), s.course(m.courseCode, m.component)) }
+        if (out.size >= limit) break
+    }
+    return out.take(limit)
+}
+
 class CollegeViewModel(private val repository: CollegeRepository, val time: AppTime) : ViewModel() {
     private val target = MutableStateFlow(75)
     private val scenario = MutableStateFlow<Map<String, String>>(emptyMap())
@@ -61,18 +74,7 @@ class CollegeViewModel(private val repository: CollegeRepository, val time: AppT
     fun disconnect(clearSession: () -> Unit) = viewModelScope.launch { repository.clear(); clearSession() }
 
     /** Upcoming meetings in time order across the next week (skipping portal holidays), for the swipeable strip. */
-    fun upcoming(s: CollegeSnapshot, limit: Int = 20): List<NextClass> {
-        val now = LocalDateTime.now(time.clock.withZone(time.zone))
-        val out = mutableListOf<NextClass>()
-        for (offset in 0L..7L) {
-            val date = now.toLocalDate().plusDays(offset)
-            if (s.noClassesOn(date)) continue
-            s.meetingsOn(date.dayOfWeek).filter { offset > 0 || it.end.isAfter(now.toLocalTime()) }
-                .forEach { m -> out += NextClass(m, date.atTime(m.start), s.course(m.courseCode, m.component)) }
-            if (out.size >= limit) break
-        }
-        return out.take(limit)
-    }
+    fun upcoming(s: CollegeSnapshot, limit: Int = 20): List<NextClass> = classesAhead(s, LocalDateTime.now(time.clock.withZone(time.zone)), limit)
 
     fun dayStatus(s: CollegeSnapshot): DayStatus = dayStatus(s, LocalDateTime.now(time.clock.withZone(time.zone)))
 

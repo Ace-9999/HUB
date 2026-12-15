@@ -97,6 +97,15 @@ Purpose comments in source and the progress log describe responsibilities.
 | `feature/college/build.gradle.kts` | Source/config/schema |
 | `feature/college/src/main/kotlin/dev/personalhub/feature/college/CollegeScreens.kt` | Source/config/schema |
 | `feature/college/src/main/kotlin/dev/personalhub/feature/college/CollegeViewModel.kt` | Source/config/schema |
+| `feature/college/src/main/kotlin/dev/personalhub/feature/college/CollegeDetailPages.kt` | Source/config/schema |
+| `feature/college/src/main/kotlin/dev/personalhub/feature/college/Marquee.kt` | Source/config/schema |
+| `feature/college/src/main/kotlin/dev/personalhub/feature/college/MarqueeMotion.kt` | Source/config/schema |
+| `feature/college/src/main/kotlin/dev/personalhub/feature/college/NextClassTicket.kt` | Source/config/schema |
+| `app/src/main/kotlin/dev/personalhub/app/NextClassWidget.kt` | Source/config/schema |
+| `app/src/main/res/layout/widget_next_class.xml` | Source/config/schema |
+| `app/src/main/res/layout/widget_next_class_preview.xml` | Source/config/schema |
+| `app/src/main/res/drawable/widget_next_class_blank.xml` | Source/config/schema |
+| `app/src/main/res/xml/widget_next_class.xml` | Source/config/schema |
 | `feature/focus/build.gradle.kts` | Source/config/schema |
 | `feature/focus/src/main/kotlin/dev/personalhub/feature/focus/FocusScreens.kt` | Source/config/schema |
 | `feature/focus/src/main/kotlin/dev/personalhub/feature/focus/FocusUsage.kt` | Source/config/schema |

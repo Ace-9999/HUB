@@ -159,6 +159,9 @@ private val tabs = listOf("today", "college", "training", "focus")
             "inbox" -> { settings = false; inbox = true }
         }
     }
+    // Re-checked whenever the app comes back to the front, so the offer disappears once the widget is placed.
+    var widgetPlaced by remember { mutableStateOf(NextClassWidget.placed(context)) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { widgetPlaced = NextClassWidget.placed(context); onPauseOrDispose { } }
     LaunchedEffect(target.value) { target.value?.let { openTarget(it); target.value = null } }
     val openInbox = { inbox = true }
     // One scroll state per destination; any sub-page change (forward or BACK) starts at the top of the new page.
@@ -194,12 +197,12 @@ private val tabs = listOf("today", "college", "training", "focus")
             Box(Modifier.weight(1f)) {
                 HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !settings && !inbox && !(selected == "college" && collegePage != CollegePage.OVERVIEW) && !(selected == "training" && trainNav.page != dev.personalhub.feature.training.TrainPage.OVERVIEW),
                     beyondViewportPageCount = 0, key = { tabs[it] }) { index ->
-                    // College draws its own full-bleed Dusk page (sky behind the header).
+                    // College draws its own full-bleed page and pinned top bar.
                     if (tabs[index] == "college") {
                         val unread = app.inbox.state.collectAsStateWithLifecycle().value.count { !it.read }
-                        CollegeScreen(college, collegePage, { collegePage = it }, connect, partial, scrolls.getValue("college")) {
-                            DuskIconButton(HubIcons.Bell, if (unread > 0) "Notifications, $unread new" else "Notifications", unread, openInbox)
-                            DuskIconButton(HubIcons.Settings, "Settings") { settings = true }
+                        CollegeScreen(college, collegePage, { collegePage = it }, connect, partial, scrolls.getValue("college"), if (widgetPlaced) null else ({ NextClassWidget.requestPin(context) })) {
+                            MarqueeIconButton(HubIcons.Bell, if (unread > 0) "Notifications, $unread new" else "Notifications", unread, openInbox)
+                            MarqueeIconButton(HubIcons.Settings, "Settings") { settings = true }
                         }
                         return@HorizontalPager
                     }
@@ -233,21 +236,34 @@ private val tabs = listOf("today", "college", "training", "focus")
                     lastPrompt?.let { p -> HubCanvas { PageColumn(rememberScrollState()) { VtopLoginScreen(p, app.vtopAccount, sync) } } }
                 }
                 // Canvas-coloured scrim keeps scrolled content out from under the status bar icons.
-                val duskShown = selected == "college" && !settings && !inbox && loginPrompt == null
-                Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(if (duskShown) Dusk.skyTop else Hub.colors.canvas).align(Alignment.TopCenter))
-                // Dusk is always dark: light status/nav icons while College shows.
+                val marquee = selected == "college" && !settings && !inbox && loginPrompt == null
+                Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(if (marquee) androidx.compose.ui.graphics.Color.Transparent else Hub.colors.canvas).align(Alignment.TopCenter))
+                // College is always dark: light status/nav icons while College shows.
                 val barView = androidx.compose.ui.platform.LocalView.current
                 val darkTheme = Hub.colors.dark
                 SideEffect {
                     (barView.context as? android.app.Activity)?.window?.let { w ->
-                        androidx.core.view.WindowCompat.getInsetsController(w, barView).run { isAppearanceLightStatusBars = !darkTheme && !duskShown; isAppearanceLightNavigationBars = !darkTheme && !duskShown }
+                        androidx.core.view.WindowCompat.getInsetsController(w, barView).run { isAppearanceLightStatusBars = !darkTheme && !marquee; isAppearanceLightNavigationBars = !darkTheme && !marquee }
                     }
                 }
                 SyncStatusBar(sync, Modifier.align(Alignment.TopCenter))
                 FocusUndoBar(focus, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = Hub.ScreenPadding, end = Hub.ScreenPadding, bottom = 96.dp))
                 // Floating capsule; pages scroll underneath it.
-                HubBottomBar(navItems, if (settings || inbox || loginPrompt != null) null else selected, { tab -> if (tab == selected && !settings && !inbox && loginPrompt == null) reselect(tab) else go(tab) },
-                    Modifier.align(Alignment.BottomCenter), style = if (duskShown) NavStyle(Dusk.bg, Dusk.navBar, Dusk.navOn, Dusk.navOff, androidx.compose.ui.graphics.Color(0x30FFFFFF)) else null)
+                val onTab: (String) -> Unit = { tab -> if (tab == selected && !settings && !inbox && loginPrompt == null) reselect(tab) else go(tab) }
+                // College's own bar folds to icons while reading down and opens again on the way up.
+                var navCompact by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    var mark = 0
+                    snapshotFlow { scrolls.getValue("college").value }.collect { v ->
+                        if (v < 60) { navCompact = false; mark = v }
+                        else if (v > mark + 60) { navCompact = true; mark = v }
+                        else if (v < mark - 60) { navCompact = false; mark = v }
+                    }
+                }
+                androidx.compose.animation.Crossfade(marquee, Modifier.align(Alignment.BottomCenter), tween(220), label = "nav") { own ->
+                    if (own) MarqueeNavBar(navItems, selected, navCompact, onTab)
+                    else HubBottomBar(navItems, if (settings || inbox || loginPrompt != null) null else selected, onTab)
+                }
             }
         }
     }

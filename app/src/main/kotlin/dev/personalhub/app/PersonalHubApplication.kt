@@ -63,6 +63,9 @@ class PersonalHubApplication : Application(), dev.personalhub.monitoring.UsageHo
         Channels.create(this)
         mainScope.launch { CollegeNotices.scheduleClassAlert(this@PersonalHubApplication) }
         mainScope.launch { updates.schedule() }
+        // Any timetable or attendance change redraws the home screen widget.
+        NextClassWidget.keepFresh(this)
+        mainScope.launch { college.snapshots.collect { NextClassWidget.refresh(this@PersonalHubApplication) } }
         dev.personalhub.app.signals.Steps.schedule(this)
         mainScope.launch { if (googleTasks.enabled()) { googleTasks.schedule(this@PersonalHubApplication); googleTasks.syncSoon(this@PersonalHubApplication, 1) } }
     }

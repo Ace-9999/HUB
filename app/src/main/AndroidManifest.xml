@@ -10,6 +10,8 @@
     <!-- Self-update through the system PackageInstaller (v1.1 UPD); the user approves "install unknown apps" once. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+    <!-- Switches the next-class widget the moment a class ends; used for nothing else. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <application android:name=".PersonalHubApplication" android:label="HUB" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@style/Theme.PersonalHub" android:allowBackup="false"
         android:fullBackupContent="false" android:dataExtractionRules="@xml/data_extraction_rules"
@@ -35,6 +37,14 @@
         </receiver>
         <receiver android:name=".update.UpdatedReceiver" android:exported="false">
             <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
+        </receiver>
+        <receiver android:name=".NextClassWidget" android:exported="false" android:label="@string/widget_next_class">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_next_class" />
         </receiver>
     </application>
 </manifest>
