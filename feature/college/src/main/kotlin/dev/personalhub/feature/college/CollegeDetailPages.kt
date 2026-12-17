@@ -421,58 +421,75 @@ private fun tone(s: CollegeSnapshot, d: LocalDate): Tone {
     }
 }
 
-// ---------------------------------------------------------------- Grade planner (REF-05)
+// ---------------------------------------------------------------- GPA and CGPA predictor (REF-05)
+/** Predicts the GPA of the semester before the selected one, and the CGPA once it is added to every earlier grade. */
 @Composable internal fun Planner(vm: CollegeViewModel, ui: CollegeUi) {
-    val s = ui.snapshot; val courses = scenarioCourses(s)
-    val chosen = courses.mapNotNull { c -> ui.scenario[c.key]?.let { c.credits!! to it } }
-    val base = s.summary?.creditsEarned; val cgpa = s.summary?.cgpa
-    val expected = scenarioCgpa(cgpa, base, chosen); val semGpa = gpa(chosen).gpa
-    val shown by animateFloatAsState((expected ?: semGpa ?: cgpa ?: 0.0).toFloat(), spring(0.8f, 120f), label = "cgpa")
-    val pale = Color(0xFFD9CCFF)
+    val s = ui.snapshot; val sem = predictionSemester(s); val name = sem?.let { shortSemester(it.name) } ?: "Semester"
+    val courses = remember(s) { sem?.let { predictionCourses(s, it.id) }.orEmpty() }
+    val (passFail, graded) = courses.partition { it.passFail }
+    fun grade(c: PredictCourse) = ui.scenario[c.code] ?: c.actual?.takeIf { it in gradePoints }
+    val chosen = graded.mapNotNull { c -> grade(c)?.let { c.credits to it } }
+    val base = remember(s) { cgpaBase(s, graded.map { it.code }.toSet()) }
+    val semGpa = gpa(chosen).gpa; val now = s.summary?.cgpa
+    val after = if (chosen.isEmpty()) null else base?.let { predictedCgpa(it, chosen) }
+    val gpaShown by animateFloatAsState((semGpa ?: 0.0).toFloat(), spring(0.8f, 120f), label = "gpa")
+    val cgpaShown by animateFloatAsState((after ?: now ?: 0.0).toFloat(), spring(0.8f, 120f), label = "cgpa")
+    val total = graded.sumOf { it.credits }
     Stage {
-        Row(Modifier.padding(horizontal = Edge).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("CGPA now", style = mq(13.sp, FontWeight.Medium, pale)); Text(cgpa?.let { "%.2f".format(it) } ?: "—", style = display(36)); Text(base?.let { "${trim(it)} credits" } ?: " ", style = mq(12.sp, color = pale))
-            }
-            Icon(MqGlyphs.Right, null, tint = Mq.fg, modifier = Modifier.size(34.dp).clip(CircleShape).background(Color(0x33FFFFFF)).padding(8.dp))
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(if (chosen.isNotEmpty() && expected == null) "Semester GPA" else "Projected", style = mq(13.sp, FontWeight.Medium, pale))
-                Text(if (chosen.isEmpty()) "—" else "%.2f".format(shown), style = display(36, if (chosen.isEmpty()) Color(0x88FFFFFF) else Color(0xFFE6FF5C)))
-                Text("+${trim(chosen.sumOf { it.first })} credits", style = mq(12.sp, color = pale))
-            }
+        Text("✦  $name  ✦", style = mq(13.sp, FontWeight.Medium), modifier = Modifier.padding(bottom = 12.dp))
+        Row(Modifier.padding(horizontal = Edge).fillMaxWidth().height(IntrinsicSize.Min)) {
+            Predicted("GPA", if (semGpa == null) "—" else "%.2f".format(gpaShown), semGpa != null, "${trim(chosen.sumOf { it.first })} of ${trim(total)} credits", Modifier.weight(1f))
+            Box(Modifier.width(1.dp).fillMaxHeight().background(Color(0x33FFFFFF)))
+            val delta = if (after != null && now != null) Math.round(after * 100) / 100.0 - now else null
+            Predicted("CGPA", if (after == null && now == null) "—" else "%.2f".format(cgpaShown), after != null,
+                when { delta == null -> "So far"; Math.abs(delta) < 0.005 -> "Same as now"; else -> "${if (delta > 0) "Up" else "Down"} %.2f from %.2f".format(Math.abs(delta), now) }, Modifier.weight(1f))
         }
     }
-    if (courses.isEmpty()) { MqEmpty(Art.PLANNER, "No credits to plan with", "Course credits come with the timetable. Sync again once your registration shows them."); return }
+    if (graded.isEmpty()) { MqEmpty(Art.PLANNER, "No credits for $name", "HUB keeps each semester's credits once that semester has been synced. Open the semester menu at the top, switch to $name, then switch back."); return }
     MqChips(Modifier.padding(top = 16.dp)) {
-        listOf("S", "A", "B").forEach { g -> MqChip("All $g", courses.all { ui.scenario[it.key] == g }) { courses.forEach { vm.setGrade(it.key, g) } } }
+        listOf("S", "A", "B").forEach { g -> MqChip("All $g", graded.all { grade(it) == g }) { graded.forEach { vm.setGrade(it.code, g) } } }
         if (ui.scenario.isNotEmpty()) MqChip("Clear", false, HubIcons.Undo) { vm.resetScenario() }
     }
-    courses.forEachIndexed { i, c ->
+    val marks = remember(s) { s.marksFor(sem?.id).groupBy { it.courseCode } }
+    graded.forEachIndexed { i, c ->
+        // Marks so far help with the guess; an embedded course has separate theory and lab totals, so it shows none.
+        val rows = marks[c.code].orEmpty().filter { it.weighted != null }
+        val soFar = if (rows.isEmpty() || rows.distinctBy { it.courseType }.size > 1) null else rows.sumOf { it.weightage ?: 0.0 }.let { out -> "${trim(rows.sumOf { it.weighted!! })} of ${trim(out)} ${if (out < 100) "so far" else "marks"}" }
         Column(Modifier.enter(i).padding(horizontal = Edge, vertical = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 CourseLogo(number(c.code), hue(s, c.code), 40.dp)
                 Column(Modifier.weight(1f)) {
                     Text(clean(c.title), style = mq(15.sp, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(dots(componentLabel(c.type), "${trim(c.credits!!)} ${if (c.credits == 1.0) "credit" else "credits"}"), style = mq(12.5.sp, color = Mq.dim))
+                    Text(dots("${trim(c.credits)} ${if (c.credits == 1.0) "credit" else "credits"}", c.actual?.let { "VTOP grade $it" } ?: soFar), style = mq(12.5.sp, color = Mq.dim), maxLines = 1)
                 }
             }
             Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 scenarioGrades.forEach { g ->
-                    val on = ui.scenario[c.key] == g; val shape = RoundedCornerShape(12.dp)
+                    val on = grade(c) == g; val shape = RoundedCornerShape(12.dp)
                     val fill by quickColor(if (on) Color.White else Mq.card)
-                    Box(Modifier.weight(1f).press("Grade $g", Role.RadioButton, 0.84f) { vm.setGrade(c.key, g.takeUnless { on }) }.semantics { selected = on }.height(44.dp).clip(shape).background(fill).border(1.dp, if (on) Color.White else Mq.rim, shape), contentAlignment = Alignment.Center) {
+                    Box(Modifier.weight(1f).press("Grade $g", Role.RadioButton, 0.84f) { vm.setGrade(c.code, g.takeUnless { on }) }.semantics { selected = on }.height(44.dp).clip(shape).background(fill).border(1.dp, if (on) Color.White else Mq.rim, shape), contentAlignment = Alignment.Center) {
                         Text(g, style = mq(15.sp, if (on) FontWeight.Bold else FontWeight.Medium, if (on) Mq.ink else Mq.fg))
                     }
                 }
             }
         }
-        if (i < courses.lastIndex) MqRule()
+        if (i < graded.lastIndex) MqRule()
     }
+    if (passFail.isNotEmpty()) MqNote("Pass or fail, so not in GPA or CGPA: " + passFail.joinToString { "${clean(it.title)} (${trim(it.credits)} cr)" } + ".")
     MqNote(when {
-        chosen.isEmpty() -> "Pick the grades you expect. This is only a plan and changes nothing official."
-        expected == null -> "Your official CGPA or credits weren't found, so only this semester's GPA can be estimated."
-        else -> "Semester GPA %.2f over ${trim(chosen.sumOf { it.first })} credits. An estimate only: repeat and regulation rules aren't applied.".format(semGpa)
+        base == null -> "Your CGPA or grade history hasn't synced, so only the GPA can be predicted. Run a full refresh to add it."
+        base.exact -> "CGPA is worked out from your ${trim(base.credits)} graded credits so far, which match VTOP's %.2f. Pass/fail credits don't count.".format(now)
+        else -> "Your grade history doesn't add up to VTOP's %.2f, so the predicted CGPA is approximate.".format(now)
     })
+}
+
+@Composable private fun Predicted(label: String, value: String, live: Boolean, sub: String, modifier: Modifier) {
+    val pale = Color(0xFFD9CCFF)
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(label, style = mq(13.sp, FontWeight.Medium, pale))
+        Text(value, style = display(38, if (live) Color(0xFFE6FF5C) else Color.White))
+        Text(sub, style = mq(12.sp, color = pale), maxLines = 1)
+    }
 }
 
 // ---------------------------------------------------------------- Grade history

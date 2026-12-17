@@ -69,7 +69,8 @@ class CollegeViewModel(private val repository: CollegeRepository, val time: AppT
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CollegeUi())
 
     fun setTarget(value: Int) { target.value = value.coerceIn(50, 95) }
-    fun setGrade(courseKey: String, grade: String?) { scenario.update { if (grade == null) it - courseKey else it + (courseKey to grade) } }
+    /** Predicted grades, by course code. */
+    fun setGrade(code: String, grade: String?) { scenario.update { if (grade == null) it - code else it + (code to grade) } }
     fun resetScenario() { scenario.value = emptyMap() }
     fun disconnect(clearSession: () -> Unit) = viewModelScope.launch { repository.clear(); clearSession() }
 
@@ -89,9 +90,6 @@ class CollegeViewModel(private val repository: CollegeRepository, val time: AppT
         return null
     }
 }
-
-/** Courses eligible for grade scenarios: current semester, positive credits, one entry per course component. */
-fun scenarioCourses(s: CollegeSnapshot): List<Course> = s.courses.filter { (it.credits ?: 0.0) > 0 }.distinctBy { it.key }
 
 private val CLOCK = Regex("""(\d{1,2}):(\d{2})\s*([AaPp][Mm])""")
 private fun clock(m: MatchResult): java.time.LocalTime {

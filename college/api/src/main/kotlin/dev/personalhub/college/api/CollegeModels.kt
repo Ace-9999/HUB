@@ -98,6 +98,8 @@ data class CollegeSnapshot(
     /** When each semester's marks were last downloaded. */
     val marksSyncedAt: Map<String, Instant> = emptyMap(),
     val biometric: BiometricLog? = null,
+    /** Registered courses (with credits) of every semester that has been synced, including the current one. */
+    val coursesBySemester: Map<String, List<Course>> = emptyMap(),
 ) {
     /** Marks for [semesterId]; the current semester falls back to [marks]. */
     fun marksFor(semesterId: String?): List<MarkComponent> = if (semesterId == null || semesterId == semester?.id) marks else marksBySemester[semesterId].orEmpty()
@@ -116,6 +118,8 @@ interface CollegeRepository {
     suspend fun clear()
     /** Marks-only sync: replaces the marks of [semester] only; nothing else changes. */
     suspend fun saveMarks(semester: Semester, marks: List<MarkComponent>, at: Instant) {}
+    /** Registered courses of a semester other than the current one; used when restoring a backup. */
+    suspend fun saveCourses(semesterId: String, courses: List<Course>) {}
     /** Biometric-only sync: replaces the saved biometric log. */
     suspend fun saveBiometric(log: BiometricLog) {}
     /** Restores a full snapshot (clear + import with the original sync time and statuses). */
@@ -128,6 +132,7 @@ interface CollegeRepository {
         s.marksBySemester.filterKeys { it != sem.id }.forEach { (id, rows) ->
             saveMarks(s.semesters.firstOrNull { it.id == id } ?: Semester(id, id), rows, s.marksSyncedAt[id] ?: s.syncedAt ?: java.time.Instant.EPOCH)
         }
+        s.coursesBySemester.filterKeys { it != sem.id }.forEach { (id, rows) -> saveCourses(id, rows) }
         s.biometric?.let { saveBiometric(it) }
     }
 }
@@ -169,15 +174,53 @@ fun gpa(items: List<Pair<Double, String>>): GpaResult {
     return GpaResult(if (credits == 0.0) null else valid.sumOf { it.first * gradePoints.getValue(it.second) } / credits, credits)
 }
 
+/** One subject to predict a grade for. [passFail] courses carry credits but no grade points; [actual] is a published grade. */
+data class PredictCourse(val code: String, val title: String, val credits: Double, val passFail: Boolean, val actual: String? = null)
+
+/** Grades are predicted for the semester before the selected one, whose results are the next to come out. */
+fun predictionSemester(s: CollegeSnapshot): Semester? = s.semester?.let { previousSemester(s.semesters, it) ?: it }
+
 /**
- * Scenario CGPA: combines the official CGPA over its credit base with hypothetical grades for current courses.
- * The base must be the official denominator; null when it is unknown, so no precise projection is shown.
+ * The courses of [semesterId] as VTOP grades them: one grade per course code, so an embedded course's theory and lab credits
+ * are added up. Published results win over the timetable. Codes ending in N (e.g. BSSC102N) are pass/fail.
  */
-fun scenarioCgpa(officialCgpa: Double?, baseCredits: Double?, scenario: List<Pair<Double, String>>): Double? {
-    val s = gpa(scenario)
-    if (officialCgpa == null || baseCredits == null || baseCredits < 0) return null
-    if (s.gpa == null) return officialCgpa
-    return (officialCgpa * baseCredits + s.gpa * s.credits) / (baseCredits + s.credits)
+fun predictionCourses(s: CollegeSnapshot, semesterId: String): List<PredictCourse> {
+    fun passFail(code: String, grade: String?) = if (grade == null) code.endsWith("N") else grade == "P"
+    s.results.firstOrNull { it.semester.id == semesterId }?.courses?.takeIf { it.isNotEmpty() }?.let { list ->
+        return list.filter { (it.credits ?: 0.0) > 0 }.distinctBy { it.code }.map { PredictCourse(it.code, it.title, it.credits!!, passFail(it.code, it.grade), it.grade) }
+    }
+    val registered = s.coursesBySemester[semesterId] ?: if (semesterId == s.semester?.id) s.courses else emptyList()
+    return registered.filter { (it.credits ?: 0.0) > 0 }.groupBy { it.code }.map { (code, parts) ->
+        PredictCourse(code, parts.first().title, parts.distinctBy { componentOf(it.type) }.sumOf { it.credits!! }, passFail(code, null))
+    }
+}
+
+/** Grade points already earned. [exact] = recomputed from every graded course and equal to the CGPA VTOP prints. */
+data class CgpaBase(val points: Double, val credits: Double, val exact: Boolean)
+
+/**
+ * The base a predicted semester is added to. Pass/fail credits never count. Courses in [replacing] are left out, so a repeated
+ * or already published course isn't counted twice. Falls back to the printed CGPA if the grade history doesn't add up to it.
+ */
+fun cgpaBase(s: CollegeSnapshot, replacing: Set<String>): CgpaBase? {
+    val official = s.summary?.cgpa
+    val graded = latestAttempts(s.grades).filter { (it.credits ?: 0.0) > 0 && it.grade in gradePoints }
+    fun points(l: List<GradeRecord>) = l.sumOf { it.credits!! * gradePoints.getValue(it.grade) }
+    fun credits(l: List<GradeRecord>) = l.sumOf { it.credits!! }
+    for (l in listOf(graded, graded.filter { it.grade != "F" })) {
+        if (official == null || l.isEmpty() || kotlin.math.abs(points(l) / credits(l) - official) > 0.0101) continue
+        return l.filter { it.courseCode !in replacing }.let { CgpaBase(points(it), credits(it), true) }
+    }
+    val base = credits(graded).takeIf { it > 0 } ?: s.summary?.creditsEarned ?: return null
+    if (official == null) return null
+    val out = graded.filter { it.courseCode in replacing }
+    return CgpaBase(official * base - points(out), base - credits(out), false)
+}
+
+/** CGPA after adding [scenario] (credits to letter) to [base]; null when nothing is graded. */
+fun predictedCgpa(base: CgpaBase, scenario: List<Pair<Double, String>>): Double? {
+    val g = gpa(scenario); val credits = base.credits + g.credits
+    return if (credits <= 0) null else (base.points + (g.gpa ?: 0.0) * g.credits) / credits
 }
 
 /** Latest attempt per course code in portal order (later rows supersede earlier attempts). */

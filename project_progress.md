@@ -801,3 +801,25 @@ data, since removed.
 Pending on the device: the widget switching over at the end of a real class, the not-connected
 state, and the widget at other sizes. ColorOS gave the exact alarm a one-hour window, so the
 widget may be late if HUB is not running.
+
+
+### 2026-12-17 - GPA and CGPA predictor (REF-05)
+
+The grade planner now predicts the semester before the selected one (Fall while Winter is
+selected) and shows its GPA and the resulting CGPA together. Accuracy changes:
+
+- Credits come from that semester's saved timetable, or from its published results once they are
+  out; published grades are then filled in.
+- One grade per course code: an embedded course's theory and lab credits are added up.
+- Pass/fail courses (grade P, codes ending in N) are left out of both figures. The old planner
+  weighted the CGPA by credits earned, which include them.
+- The CGPA base is recomputed from the grade history and used if it matches VTOP's printed CGPA;
+  otherwise the page says the result is approximate. Repeated courses aren't counted twice.
+
+Code: `CollegeModels.kt` (`predictionCourses`, `cgpaBase`, `predictedCgpa`), `Planner` in
+`CollegeDetailPages.kt`. The snapshot and backups now include other semesters' courses.
+
+Tests: not run, by the owner's request; `CollegeRulesTest` was updated for the new function.
+Checked on the CPH2661: 90 graded credits reproduce the printed CGPA, and an all-S prediction
+matches a hand calculation.
+Pending: a semester with published results, and a backup restore with other semesters' courses.

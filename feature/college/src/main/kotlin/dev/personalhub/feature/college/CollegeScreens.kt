@@ -58,7 +58,7 @@ import kotlin.math.absoluteValue
 /** Short portal syncs that read one page only. */
 enum class PartialSync { MARKS, BIOMETRIC }
 
-enum class CollegePage(val title: String) { OVERVIEW("College"), TIMETABLE("Schedule"), ATTENDANCE("Attendance"), CALENDAR("Calendar"), MARKS("Marks"), CGPA("Grade planner"), EXAMS("Exams"), HISTORY("Grade history") }
+enum class CollegePage(val title: String) { OVERVIEW("College"), TIMETABLE("Schedule"), ATTENDANCE("Attendance"), CALENDAR("Calendar"), MARKS("Marks"), CGPA("GPA predictor"), EXAMS("Exams"), HISTORY("Grade history") }
 
 internal val timeFmt = DateTimeFormatter.ofPattern("h:mm a")
 internal val syncFmt = DateTimeFormatter.ofPattern("d MMM, h:mm a")
@@ -258,12 +258,12 @@ private fun billing(s: CollegeSnapshot, now: LocalDateTime, next: NextClass?): B
                 }
             }
         }
-        // Wide tile: CGPA and the grade planner.
-        Row(Modifier.padding(start = Edge, end = Edge, top = 14.dp).enter(6).press("Open grade planner", depth = 0.97f) { onPage(CollegePage.CGPA) }.fillMaxWidth().height(70.dp).clip(RoundedCornerShape(18.dp))
+        // Wide tile: CGPA and the predictor.
+        Row(Modifier.padding(start = Edge, end = Edge, top = 14.dp).enter(6).press("Open GPA predictor", depth = 0.97f) { onPage(CollegePage.CGPA) }.fillMaxWidth().height(70.dp).clip(RoundedCornerShape(18.dp))
             .background(Brush.horizontalGradient(listOf(Mq.bg, Color(0xFF15111F), Color(0xFF2A1B52)))).border(1.dp, Color(0x29FFFFFF), RoundedCornerShape(18.dp)), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                Text(s.summary?.cgpa?.let { "CGPA %.2f".format(it * rise(it)) } ?: "Grade planner", style = mq(16.sp, FontWeight.SemiBold))
-                Text("Plan this semester's grades", style = mq(12.5.sp, color = Mq.soft))
+                Text(s.summary?.cgpa?.let { "CGPA %.2f".format(it * rise(it)) } ?: "GPA predictor", style = mq(16.sp, FontWeight.SemiBold))
+                Text(predictionSemester(s)?.let { "Predict ${shortSemester(it.name)} GPA and CGPA" } ?: "Predict your GPA and CGPA", style = mq(12.5.sp, color = Mq.soft))
             }
             Box(Modifier.padding(end = 14.dp).offset(y = 6.dp)) { ArtIcon(Art.PLANNER, 58.dp) }
         }

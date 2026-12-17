@@ -84,8 +84,8 @@ object BackupCodec {
     private fun college(c: CollegeSnapshot) = JSONObject()
         .opt("semester", c.semester?.let { JSONObject().put("id", it.id).put("name", it.name) })
         .put("semesters", arr(c.semesters) { JSONObject().put("id", it.id).put("name", it.name) }).opt("syncedAt", c.syncedAt?.toString())
-        .put("courses", arr(c.courses) { x -> JSONObject().put("code", x.code).put("title", x.title).put("type", x.type).opt("credits", x.credits).opt("slot", x.slot)
-            .opt("venue", x.venue).opt("faculty", x.faculty).opt("classId", x.classId) })
+        .put("courses", arr(c.courses, ::course))
+        .put("coursesBySemester", arr(c.coursesBySemester.entries.filter { it.key != c.semester?.id }.toList()) { (id, rows) -> JSONObject().put("semester", id).put("courses", arr(rows, ::course)) })
         .put("meetings", arr(c.meetings) { m -> JSONObject().put("courseCode", m.courseCode).put("component", m.component).put("day", m.day.name).put("start", m.start.toString())
             .put("end", m.end.toString()).put("slot", m.slot).opt("venue", m.venue) })
         .put("attendance", arr(c.attendance) { a -> JSONObject().put("courseCode", a.courseCode).opt("courseTitle", a.courseTitle).put("type", a.type).opt("slot", a.slot)
@@ -106,6 +106,8 @@ object BackupCodec {
             JSONObject().put("semester", id).opt("syncedAt", c.marksSyncedAt[id]?.toString()).put("marks", arr(rows, ::mark)) })
         .opt("biometric", c.biometric?.let { b -> JSONObject().put("headers", JSONArray(b.headers)).put("rows", JSONArray(b.rows.map { JSONArray(it) }))
             .put("syncedAt", b.syncedAt.toString()).opt("note", b.note) })
+    private fun course(x: Course) = JSONObject().put("code", x.code).put("title", x.title).put("type", x.type).opt("credits", x.credits).opt("slot", x.slot)
+        .opt("venue", x.venue).opt("faculty", x.faculty).opt("classId", x.classId)
     private fun mark(m: MarkComponent) = JSONObject().put("courseCode", m.courseCode).opt("courseType", m.courseType).put("title", m.title).opt("maxMark", m.maxMark)
         .opt("weightage", m.weightage).opt("scored", m.scored).opt("weighted", m.weighted).opt("status", m.status).opt("courseTitle", m.courseTitle)
 
@@ -201,11 +203,12 @@ object BackupCodec {
             emptyList())
     }
 
+    private fun co(x: JSONObject) = Course(x.getString("code"), x.getString("title"), x.getString("type"), x.d("credits"), x.s("slot"), x.s("venue"), x.s("faculty"), x.s("classId"))
     private fun mk(m: JSONObject) = MarkComponent(m.getString("courseCode"), m.s("courseType"), m.getString("title"), m.d("maxMark"), m.d("weightage"), m.d("scored"), m.d("weighted"), m.s("status"), m.s("courseTitle"))
     private fun college(o: JSONObject) = CollegeSnapshot(
         o.optJSONObject("semester")?.let { Semester(it.getString("id"), it.getString("name")) },
         objs(o.getJSONArray("semesters")).map { Semester(it.getString("id"), it.getString("name")) }, o.s("syncedAt")?.let(::inst),
-        objs(o.getJSONArray("courses")).map { x -> Course(x.getString("code"), x.getString("title"), x.getString("type"), x.d("credits"), x.s("slot"), x.s("venue"), x.s("faculty"), x.s("classId")) },
+        objs(o.getJSONArray("courses")).map(::co),
         objs(o.getJSONArray("meetings")).map { m -> ClassMeeting(m.getString("courseCode"), m.getString("component"), en(m.getString("day")), LocalTime.parse(m.getString("start")),
             LocalTime.parse(m.getString("end")), m.getString("slot"), m.s("venue")) },
         objs(o.getJSONArray("attendance")).map { a -> AttendanceRecord(a.getString("courseCode"), a.s("courseTitle"), a.getString("type"), a.s("slot"), a.getInt("attended"), a.getInt("total"), a.i("portalPercent")) },
@@ -223,5 +226,6 @@ object BackupCodec {
         o.optJSONArray("marksBySemester")?.let { objs(it) }.orEmpty().mapNotNull { m -> m.s("syncedAt")?.let { m.getString("semester") to inst(it) } }.toMap(),
         o.optJSONObject("biometric")?.let { b -> BiometricLog(b.getJSONArray("headers").let { a -> (0 until a.length()).map { a.getString(it) } },
             b.getJSONArray("rows").let { a -> (0 until a.length()).map { i -> a.getJSONArray(i).let { r -> (0 until r.length()).map { r.getString(it) } } } }, inst(b.getString("syncedAt")), b.s("note")) },
+        o.optJSONArray("coursesBySemester")?.let { objs(it) }.orEmpty().associate { m -> m.getString("semester") to objs(m.getJSONArray("courses")).map(::co) },
     )
 }

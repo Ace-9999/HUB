@@ -22,10 +22,9 @@ class CollegeRulesTest {
         assertEquals(7.0, r.credits, 0.0)
         assertEquals((40 + 24) / 7.0, r.gpa!!, 1e-9)
     }
-    @Test fun scenarioRequiresOfficialDenominator() {
-        assertNull(scenarioCgpa(8.5, null, listOf(3.0 to "A")))
-        assertEquals((8.5 * 100 + 9 * 3) / 103, scenarioCgpa(8.5, 100.0, listOf(3.0 to "A"))!!, 1e-9)
-        assertEquals(8.5, scenarioCgpa(8.5, 100.0, emptyList())!!, 0.0)
+    @Test fun predictionAddsToBase() {
+        assertEquals((8.5 * 100 + 9 * 3) / 103, predictedCgpa(CgpaBase(850.0, 100.0, true), listOf(3.0 to "A"))!!, 1e-9)
+        assertEquals(8.5, predictedCgpa(CgpaBase(850.0, 100.0, true), emptyList())!!, 1e-9)
     }
     @Test fun componentLabelsNormalise() {
         assertEquals("THEORY", componentOf("Embedded Theory")); assertEquals("THEORY", componentOf("TH"))

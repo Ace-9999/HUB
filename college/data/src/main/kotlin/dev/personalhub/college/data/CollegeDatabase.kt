@@ -52,6 +52,7 @@ internal data class ResultRangeRow(val semesterId: String, val coursePosition: I
     @Query("DELETE FROM semesters") suspend fun clearSemesters()
     @Insert suspend fun semesters(rows: List<SemesterRow>)
     @Query("SELECT * FROM courses WHERE semesterId = :s ORDER BY position") suspend fun courses(s: String): List<CourseRow>
+    @Query("SELECT * FROM courses ORDER BY semesterId, position") suspend fun allCourses(): List<CourseRow>
     @Query("DELETE FROM courses WHERE semesterId = :s") suspend fun clearCourses(s: String)
     @Insert suspend fun courses(rows: List<CourseRow>)
     @Query("SELECT * FROM meetings WHERE semesterId = :s ORDER BY position") suspend fun meetings(s: String): List<MeetingRow>
@@ -166,6 +167,7 @@ class RoomCollegeRepository private constructor(private val db: CollegeDatabase)
                 dao.allMarks().groupBy { it.semesterId }.mapValues { (_, rows) -> rows.map { MarkComponent(it.courseCode, it.courseType, it.title, it.maxMark, it.weightage, it.scored, it.weighted, it.status, it.courseTitle) } },
                 dao.marksSync().associate { it.semesterId to Instant.ofEpochMilli(it.syncedAt) },
                 dao.biometric()?.let { b -> runCatching { BiometricLog(strings(org.json.JSONArray(b.headers)), org.json.JSONArray(b.rows).let { a -> (0 until a.length()).map { strings(a.getJSONArray(it)) } }, Instant.ofEpochMilli(b.syncedAt), b.note) }.getOrNull() },
+                dao.allCourses().groupBy({ it.semesterId }) { Course(it.code, it.title, it.type, it.credits, it.slot, it.venue, it.faculty, it.classId) },
             )
         }
     }
@@ -177,6 +179,12 @@ class RoomCollegeRepository private constructor(private val db: CollegeDatabase)
         dao.clearMarks(s); dao.marks(marks.mapIndexed { i, m -> MarkRow(s, i, m.courseCode, m.courseType, m.title, m.maxMark, m.weightage, m.scored, m.weighted, m.status, m.courseTitle) })
         dao.marksSync(MarksSyncRow(s, at.toEpochMilli()))
         // Touch meta so observers re-read the snapshot.
+        dao.meta()?.let { dao.meta(it.copy(revision = it.revision + 1)) }
+        Unit
+    }
+
+    override suspend fun saveCourses(semesterId: String, courses: List<Course>) = db.withTransaction {
+        dao.clearCourses(semesterId); dao.courses(courses.mapIndexed { i, c -> CourseRow(semesterId, i, c.code, c.title, c.type, c.credits, c.slot, c.venue, c.faculty, c.classId) })
         dao.meta()?.let { dao.meta(it.copy(revision = it.revision + 1)) }
         Unit
     }
